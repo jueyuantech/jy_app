@@ -1,5 +1,23 @@
 include_guard(GLOBAL)
 
+set(JY_APP_RELEASE_NOTICES_DIR "${CMAKE_CURRENT_BINARY_DIR}/release_notices")
+set(JY_APP_RELEASE_NOTICE_FILES
+    "${JY_APP_RELEASE_NOTICES_DIR}/LICENSE"
+    "${JY_APP_RELEASE_NOTICES_DIR}/THIRD_PARTY_NOTICES.md"
+    "${JY_APP_RELEASE_NOTICES_DIR}/THIRD_PARTY_LICENSES.txt"
+)
+
+function(jy_app_prepare_release_notices target_name package_kind)
+    add_custom_target(jy_app_release_notices
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_ROOT}/scripts/package_release.py"
+                notices --target "${package_kind}" --output-dir "${JY_APP_RELEASE_NOTICES_DIR}" ${ARGN}
+        BYPRODUCTS ${JY_APP_RELEASE_NOTICE_FILES}
+        COMMENT "Preparing release license notices"
+        VERBATIM
+    )
+    add_dependencies(${target_name} jy_app_release_notices)
+endfunction()
+
 function(jy_app_configure_arm_target target_name)
     get_filename_component(_arm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
     find_program(JY_APP_OBJCOPY NAMES "${TOOLCHAIN_PREFIX}objcopy" HINTS "${_arm_bin}")
@@ -79,6 +97,7 @@ function(jy_app_configure_arm_target target_name)
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
         VERBATIM
     )
+    jy_app_prepare_release_notices(${target_name} arm)
 endfunction()
 
 function(jy_app_configure_simulator_target target_name)
@@ -313,9 +332,13 @@ function(jy_app_configure_simulator_target target_name)
     install(PROGRAMS "${SIMULATOR_DIR}/simulator_event_panel.py"
         DESTINATION "."
     )
+    set(_release_notice_args)
     if(SIMULATOR_INSTALL_RUNTIME_FILES)
         install(FILES ${SIMULATOR_INSTALL_RUNTIME_FILES}
             DESTINATION "."
         )
+        list(APPEND _release_notice_args --winpthread)
     endif()
+    jy_app_prepare_release_notices(${target_name} simulator ${_release_notice_args})
+    install(FILES ${JY_APP_RELEASE_NOTICE_FILES} DESTINATION ".")
 endfunction()

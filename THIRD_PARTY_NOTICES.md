@@ -2,6 +2,8 @@
 
 The [project license](LICENSE) covers project code that JYTek has the right to license. Third-party code, fonts, and other assets are governed by their respective terms. Keep the notices and license texts that apply to the files and binaries you distribute.
 
+Simulator installations and burn packages include `THIRD_PARTY_LICENSES.txt` alongside this notice. It contains the applicable runtime license texts and the local system font notice when the packager supplies one. Relative source links below identify files in the source repository.
+
 ## Runtime components
 
 | Component | Where used | License and copyright notices |
@@ -16,7 +18,7 @@ The [project license](LICENSE) covers project code that JYTek has the right to l
 | TJpgDec R0.03 | LVGL JPEG decoder enabled for ARM and the desktop simulator | ChaN's license permits use, modification, and redistribution and requires retaining the copyright notice in source distributions. [License in the source](lvgl/src/libs/tjpgd/tjpgd.c#L1-L12) |
 | Tiny TTF / stb | LVGL font engine enabled for the desktop simulator | `stb_truetype` and `stb_rect_pack` offer MIT or public-domain terms. [stb_truetype license](lvgl/src/libs/tiny_ttf/stb_truetype_htcw.h#L5555) · [stb_rect_pack license](lvgl/src/libs/tiny_ttf/stb_rect_pack.h#L594) |
 
-HarfBuzz includes generated tables based on Unicode data. Retain the [data attribution in the source](thirdparty/harfbuzz/src/hb-unicode-emoji-table.hh#L1-L17) and the [Unicode data license](https://www.unicode.org/license.txt) when distributing covered data.
+HarfBuzz includes generated tables based on Unicode data. Retain the [data attribution in the source](thirdparty/harfbuzz/src/hb-unicode-emoji-table.hh#L1-L17) and the [Unicode data license](thirdparty/licenses/Unicode-3.0) when distributing covered data. [Unicode license source](https://www.unicode.org/license.txt)
 
 The vendored source trees also contain optional components and examples. Their file-level terms apply when those files are redistributed, including when they are excluded from the build.
 
@@ -35,7 +37,7 @@ The vendored source trees also contain optional components and examples. Their f
 
 ARM builds use an external `jy_os_sdk` archive or a local SDK cache. The archive's NuttX, BES, and other vendor components are governed by the terms supplied with the specific SDK. [SDK configuration](cmake/OsSdk.cmake#L41-L106) · [NuttX licensing](https://nuttx.apache.org/docs/latest/introduction/licensing.html)
 
-The build also uses separately installed tools such as Python, Pillow, fontTools, littlefs-python, and 7-Zip. If an installer bundles any of those tools or a compiler runtime such as `libwinpthread-1.dll`, include the terms and notices for the version actually shipped. [Optional MinGW runtime](cmake/TargetConfig.cmake#L251-L254)
+The build also uses separately installed tools such as Python, Pillow, fontTools, littlefs-python, and 7-Zip. If an installer bundles those tools, include the notices for the versions actually shipped. The simulator package includes the [winpthreads notice](thirdparty/licenses/Winpthreads-COPYING) when it installs `libwinpthread-1.dll`. [Winpthreads upstream notice](https://github.com/mingw-w64/mingw-w64/blob/master/mingw-w64-libraries/winpthreads/COPYING)
 
 ## Commercially licensed KWS binaries
 

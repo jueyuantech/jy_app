@@ -50,6 +50,8 @@ Copy-Item -Force 'C:/path/to/your-font.ttf' 'romfs/system/font/font.ttf'
 
 只验证构建时，可以用仓库内的 OFL 测试字体 `lvgl/tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf` 作为复制来源。正式使用时请按目标语言选择字库，分发字库或含字库的产物时遵守字体许可。
 
+分发含自备字库的产物时，可以把字体的版权声明和许可全文保存为 UTF-8 文件 `romfs/system/font/font.LICENSE`，构建会将它纳入随包交付的 `THIRD_PARTY_LICENSES.txt`。
+
 更换字体时覆盖该文件并重新构建。默认 `jytek` 产品从 TTF 生成 `font.bin`，这一步需要构建所用的 Python 环境安装 `Pillow` 和 `fontTools`。使用 TTF 模式的产品会复制源文件。构建会更新配套的 `font.md5`。模拟器重新启动程序即可加载新字库。板端需重新生成烧录包并更新 `nuttx_romfs.bin`，该分区容量为 16 MiB。 [板端构建](FloatairBoard_cn.md) · [桌面模拟器](FloatairSimulator_cn.md)
 
 ## 核心能力
@@ -305,7 +307,7 @@ ARM 和模拟器构建都需要使用 OS 仓导出的 OS SDK 包。直接调用 
 - `scripts/develop.sh` / `scripts/develop.bat`：配置并构建 ARM 目标。
 - `scripts/package.sh` / `scripts/package.bat`：配置并构建 ARM 目标，成功后把 `build/nuttx_lfsc.bin`、`build/nuttx_lfsd.bin`、`build/nuttx_romfs.bin`、`build/nuttx_lromfs.bin` 和仓库根目录 `burn_plan.ini` 打成 `build/H6_APP_<tag>-<count>-g<hash>.7z`。`nuttx_lromfs.bin` 优先使用 `products/<product>/left_romfs/kws/` 下的产品专属 KWS 固件和模型；产品未提供时使用根目录 `left_romfs/kws/` 的默认资源。
 
-该烧录包会把 App 文件系统烧到右腿，并把 KWS ROMFS 烧到左腿。
+该烧录包会把 App 文件系统烧到右腿，并把 KWS ROMFS 烧到左腿。解包后可在根目录查看 `LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `THIRD_PARTY_LICENSES.txt`。
 
 `package.*` 依赖 7-Zip：Linux/macOS 需要 `7z` 或 `7za` 在 `PATH` 中；Windows 会优先查找 `PATH`，再尝试默认安装路径 `C:\Program Files\7-Zip\7z.exe`。
 
@@ -316,7 +318,7 @@ ARM 和模拟器构建都需要使用 OS 仓导出的 OS SDK 包。直接调用 
 1. 创建空的 `jyt_d/`，用于用户配置和缓存。
 2. 复制 `romfs/` 字体和 `lfsc/system/` 静态资源，后者放入 `jyt_c/system/`；默认配置及多语言 JSON 也放入 `jyt_c/`。
 3. 调用 `scripts/StringPool.py` 生成多语言 JSON。
-4. 安装时带上模拟器可执行文件、`simulator_socket.conf`、事件面板、`jyt_c/`、`jyt_d/`、`romfs/` 和 Windows 运行时 DLL。
+4. 安装时带上模拟器可执行文件、`simulator_socket.conf`、事件面板、`jyt_c/`、`jyt_d/`、`romfs/` 和适用的 Windows 运行时 DLL。许可证和第三方许可文件位于安装目录根部。
 
 模拟器详细构建、运行、ADB 转发和事件面板说明请看 [FloatairSimulator_cn.md](FloatairSimulator_cn.md)。
 

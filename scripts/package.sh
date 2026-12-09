@@ -73,33 +73,10 @@ find_seven_zip() {
 }
 
 pack_burn_files() {
-    local archive_name="H6_APP_${version_info}.7z"
-    local required_files=(
-        "build/nuttx_lfsc.bin"
-        "build/nuttx_lfsd.bin"
-        "build/nuttx_romfs.bin"
-        "build/nuttx_lromfs.bin"
-        "burn_plan.ini"
-    )
-    local file
-
-    burn_package_archive="build/${archive_name}"
-
-    for file in "${required_files[@]}"; do
-        if [[ ! -f "$file" ]]; then
-            echo "缺少烧录打包文件: $file"
-            exit 1
-        fi
-    done
-
-    rm -f "$burn_package_archive"
+    burn_package_archive="build/H6_APP_${version_info}.7z"
     echo "打包烧录文件: $burn_package_archive"
-    (
-        cd build
-        "$seven_zip_exe" a -t7z "$archive_name" \
-            nuttx_lfsc.bin nuttx_lfsd.bin nuttx_romfs.bin nuttx_lromfs.bin
-    )
-    "$seven_zip_exe" a -t7z "$burn_package_archive" burn_plan.ini
+    python3 "$SCRIPT_DIR/package_release.py" burn-archive \
+        --archive "$burn_package_archive" --seven-zip "$seven_zip_exe"
 }
 
 if ! command -v ninja >/dev/null 2>&1; then
