@@ -81,7 +81,7 @@ The SDK package contains:
 
 | Directory / File | Purpose |
 | --- | --- |
-| `romfs/` | Contains only `system/font/font.ttf` for font XIP access. |
+| `romfs/system/font/font.ttf` | Locally supplied TrueType font. [Setup](readme.md#supply-a-system-font) |
 | `lfsc/` | Read-only `/jyt_c` ROMFS source: `uimain`, version, images and audio under `system/`. Packaging adds `lfsd/` defaults and `system/i18n/` translations. Total limit: 2 MiB. |
 | `lfsd/` | Default configuration templates, packaged under `/jyt_c/lfsd`. `nuttx_lfsd.bin` starts as an empty writable user partition. |
 | `left_romfs/` | Default left-temple read-only resources; currently contains `kws/kws_firmware.bin` and `kws/kws_model.bin` |
@@ -136,7 +136,7 @@ After an ARM build, the build directory contains:
 | `uimain` | ARM app-layer ELF |
 | `nuttx_lfsc.bin` | Read-only `/jyt_c` ROMFS image (App and static resources) |
 | `nuttx_lfsd.bin` | LittleFS D partition image |
-| `nuttx_romfs.bin` | ROMFS image containing only the system TTF |
+| `nuttx_romfs.bin` | ROMFS image with the system font and checksum, using TTF or bitmap format according to the product configuration |
 | `nuttx_lromfs.bin` | 1 MiB left-temple ROMFS image containing the selected product's KWS firmware and model |
 | `generated/` | Generated UI code, resource headers, build config, and related generated content |
 

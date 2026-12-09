@@ -24,6 +24,34 @@
 
 Floatair's firmware application layer connects phone-side protocols, the glasses system runtime, and LVGL UI. `jy_app` is the engineering implementation of that layer, covering business pages, system-service adapters, shared UI infrastructure, desktop simulation, ARM builds, and burn-package delivery.
 
+## Licensing and commercial use
+
+Project code that JYTek has the right to license is available under the [PolyForm Noncommercial License 1.0.0](../LICENSE). You may use, modify, and redistribute that code free of charge for noncommercial purposes permitted by the license.
+
+Obtain a separate license from JYTek before using the project code commercially, such as integrating it into glasses or firmware sold to customers or using it to provide a paid service. [Commercial licensing contact](mailto:service@jytekai.com)
+
+Third-party components and assets are governed by their respective terms. See the [third-party notices](../THIRD_PARTY_NOTICES.md) for licenses, attributions, and assets with unverified redistribution rights.
+
+## Supply a system font
+
+Both the ARM app and the desktop simulator require a locally supplied font at `romfs/system/font/font.ttf`. Choose a static TrueType `.ttf` font you have permission to use and that covers your target languages. Run these commands from the repository root.
+
+```sh
+mkdir -p romfs/system/font
+cp /path/to/your-font.ttf romfs/system/font/font.ttf
+```
+
+On Windows, use PowerShell.
+
+```powershell
+New-Item -ItemType Directory -Force romfs/system/font | Out-Null
+Copy-Item -Force 'C:/path/to/your-font.ttf' 'romfs/system/font/font.ttf'
+```
+
+For a build check, you can copy the OFL-licensed test fixture at `lvgl/tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf`. Follow the font's license when distributing it or any build that contains it.
+
+To change fonts, overwrite the local file and rebuild. The default `jytek` product converts it to `font.bin` using `Pillow` and `fontTools` in the build's Python environment. Products using TTF mode copy the TTF into the output. The build also updates `font.md5`. Restart the simulator after rebuilding. For a device, rebuild the burn package and flash the updated `nuttx_romfs.bin`. The font partition is limited to 16 MiB. [Board setup](FloatairBoard.md) · [Desktop simulator](FloatairSimulator.md)
+
 ## Capabilities
 
 | Capability | Description |
@@ -316,7 +344,7 @@ The protocol selects a module by `id`. System messages are further dispatched by
 - Image resources are mainly under `images/` and are built as LVGL-compatible C source files.
 - `StringPool.csv` is the multi-language string pool input.
 - Simulator builds convert the string pool into JSON under `jyt_c/system/i18n`.
-- `romfs/` contains only the system TTF; other static assets are packaged with the App under `/jyt_c`.
+- `romfs/` holds the locally supplied system TTF. Other static assets are packaged with the App under `/jyt_c`.
 - `lfsd/` supplies default configuration templates packaged under `/jyt_c/lfsd`.
 
 ## Development Notes

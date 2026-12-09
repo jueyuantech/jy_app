@@ -81,7 +81,7 @@ SDK 包包含：
 
 | 目录 / 文件 | 用途 |
 | --- | --- |
-| `romfs/` | 仅保留 `system/font/font.ttf`，供字体 XIP 访问 |
+| `romfs/system/font/font.ttf` | 用户本地提供的 TrueType 字库。 [准备方法](readme_cn.md#准备主字库) |
 | `lfsc/` | `/jyt_c` 只读 ROMFS 源目录，包含 `uimain`、版本和 `system/` 图片、音频；打包时加入 `lfsd/` 默认配置及 `system/i18n/` 多语言资源，总容量上限 2 MiB |
 | `lfsd/` | 默认配置模板源目录，打入 `/jyt_c/lfsd`；`nuttx_lfsd.bin` 初始化为空的可写用户分区 |
 | `left_romfs/` | 默认左耳只读资源；当前包含 `kws/kws_firmware.bin` 和 `kws/kws_model.bin` |
@@ -136,7 +136,7 @@ ARM 构建后，构建目录中会生成：
 | `uimain` | ARM app 层 ELF |
 | `nuttx_lfsc.bin` | `/jyt_c` 只读 ROMFS 镜像（App 与静态资源） |
 | `nuttx_lfsd.bin` | LittleFS D 分区镜像 |
-| `nuttx_romfs.bin` | 仅含系统 TTF 的 ROMFS 镜像 |
+| `nuttx_romfs.bin` | 系统字库和校验文件的 ROMFS 镜像，字体按产品配置为 TTF 或点阵格式 |
 | `nuttx_lromfs.bin` | 左耳 ROMFS 镜像，分区容量 1 MiB，包含所选 product 的 KWS 固件和模型 |
 | `generated/` | UI 编译、资源头文件和构建配置等生成内容 |
 

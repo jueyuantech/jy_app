@@ -30,7 +30,7 @@ function(jy_app_configure_arm_target target_name)
         "${PROJECT_ROOT}/scripts/fs_img.py"
         "${_left_kws_firmware}"
         "${_left_kws_model}"
-        "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+        "${JY_APP_SYSTEM_FONT}"
         "${_font_md5_script}"
     )
     if(JY_APP_FONT_TYPE STREQUAL "bitmap")
@@ -43,7 +43,7 @@ function(jy_app_configure_arm_target target_name)
         set(_font_staging_file "${_staging_font_dir}/font.bin")
         set(_font_prepare_cmds
             COMMAND "${Python3_EXECUTABLE}" "${_bitmap_font_script}"
-                    --font "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+                    --font "${JY_APP_SYSTEM_FONT}"
                     --output "${_font_staging_file}"
                     --size "${JY_APP_BITMAP_FONT_SIZE}"
                     --bpp "${JY_APP_BITMAP_BPP}"
@@ -53,7 +53,7 @@ function(jy_app_configure_arm_target target_name)
         set(_font_staging_file "${_staging_font_dir}/font.ttf")
         set(_font_prepare_cmds
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+                    "${JY_APP_SYSTEM_FONT}"
                     "${_font_staging_file}"
         )
         set(_font_md5_args --font "${_font_staging_file}")
@@ -88,7 +88,7 @@ function(jy_app_configure_simulator_target target_name)
     set(_sim_font_dir "${CMAKE_BINARY_DIR}/romfs/system/font")
 
     set(_sim_font_depends
-        "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+        "${JY_APP_SYSTEM_FONT}"
         "${_font_md5_script}"
     )
     if(JY_APP_FONT_TYPE STREQUAL "bitmap")
@@ -101,7 +101,7 @@ function(jy_app_configure_simulator_target target_name)
         set(_sim_font_file "${_sim_font_dir}/font.bin")
         set(_sim_font_prepare_cmds
             COMMAND "${Python3_EXECUTABLE}" "${_bitmap_font_script}"
-                    --font "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+                    --font "${JY_APP_SYSTEM_FONT}"
                     --output "${_sim_font_file}"
                     --size "${JY_APP_BITMAP_FONT_SIZE}"
                     --bpp "${JY_APP_BITMAP_BPP}"
@@ -111,7 +111,7 @@ function(jy_app_configure_simulator_target target_name)
         set(_sim_font_file "${_sim_font_dir}/font.ttf")
         set(_sim_font_prepare_cmds
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${PROJECT_ROOT}/romfs/system/font/font.ttf"
+                    "${JY_APP_SYSTEM_FONT}"
                     "${_sim_font_file}"
         )
         set(_sim_font_md5_args --font "${_sim_font_file}")

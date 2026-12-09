@@ -12,3 +12,5 @@ Local patch:
   GeneralCategory lookup data from the unity build. LVGL only uses the
   Algorithm/Paragraph/Line/Run path for visual run ordering. Codepoint script
   lookup and mirror lookup remain enabled for shaping segmentation and RTL fallback.
+- Local warning fixes cover unused allocator arguments, unused internal functions
+  in unity builds, an unused atomic increment result, and a switch fallthrough.

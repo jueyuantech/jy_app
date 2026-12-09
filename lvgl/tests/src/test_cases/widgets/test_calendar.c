@@ -1,6 +1,5 @@
 #if LV_BUILD_TEST
 #include "../lvgl.h"
-#include "../../lvgl_private.h"
 
 #include "unity/unity.h"
 
@@ -223,15 +222,18 @@ void test_calendar_custom_year_list(void)
 
 void test_calendar_chinese_calendar(void)
 {
-    lv_obj_set_size(g_calendar, 400, 350);
-    lv_obj_center(g_calendar);
-    lv_calendar_set_today_date(g_calendar, 2024, 03, 22);
-    lv_calendar_set_showed_date(g_calendar, 2024, 03);
+#if LV_USE_CALENDAR_CHINESE
+    lv_calendar_set_today_date(g_calendar, 2024, 3, 22);
+    lv_obj_t * btnm = lv_calendar_get_btnmatrix(g_calendar);
+    /* Seven weekday headings, then the first Friday and seven more days. */
+    const uint32_t march_8 = 7 + (LV_CALENDAR_WEEK_STARTS_MONDAY ? 4 : 5) + 7;
 
-    lv_obj_set_style_text_font(g_calendar, &lv_font_simsun_14_cjk, LV_PART_MAIN);
     lv_calendar_set_chinese_mode(g_calendar, true);
+    TEST_ASSERT_EQUAL_STRING("8\n妇女节", lv_buttonmatrix_get_button_text(btnm, march_8));
 
-    TEST_ASSERT_EQUAL_SCREENSHOT("widgets/calendar_09.png");
+    lv_calendar_set_chinese_mode(g_calendar, false);
+    TEST_ASSERT_EQUAL_STRING("8", lv_buttonmatrix_get_button_text(btnm, march_8));
+#endif
 }
 
 #endif

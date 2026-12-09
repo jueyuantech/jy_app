@@ -24,6 +24,34 @@
 
 Floatair 的固件应用层连接手机端协议、眼镜端系统运行时和 LVGL UI。`jy_app` 是这一层的工程实现，覆盖业务页面、系统服务适配、公共 UI 基础设施、桌面模拟验证、ARM 构建和烧录包交付。
 
+## 许可与商业授权
+
+JYTek 有权授权的项目代码采用 [PolyForm Noncommercial 1.0.0](../LICENSE)。在该许可允许的非商业用途范围内，可以免费使用、修改和再分发代码。
+
+将项目代码用于商业用途，例如集成到销售的眼镜或固件，或用于面向客户的收费服务，请在使用前联系 JYTek 取得单独授权。 [商业授权联系邮箱](mailto:service@jytekai.com)
+
+第三方组件及资源适用各自的条款。许可证、归属声明和待核实的资源见 [第三方许可声明](../THIRD_PARTY_NOTICES.md)。
+
+## 准备主字库
+
+板端和桌面模拟器都从 `romfs/system/font/font.ttf` 读取用户提供的构建输入。请选用有权使用并覆盖目标语言的静态 TrueType `.ttf` 字体，在仓库根目录执行以下命令。
+
+```sh
+mkdir -p romfs/system/font
+cp /path/to/your-font.ttf romfs/system/font/font.ttf
+```
+
+Windows PowerShell 中执行以下命令。
+
+```powershell
+New-Item -ItemType Directory -Force romfs/system/font | Out-Null
+Copy-Item -Force 'C:/path/to/your-font.ttf' 'romfs/system/font/font.ttf'
+```
+
+只验证构建时，可以用仓库内的 OFL 测试字体 `lvgl/tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf` 作为复制来源。正式使用时请按目标语言选择字库，分发字库或含字库的产物时遵守字体许可。
+
+更换字体时覆盖该文件并重新构建。默认 `jytek` 产品从 TTF 生成 `font.bin`，这一步需要构建所用的 Python 环境安装 `Pillow` 和 `fontTools`。使用 TTF 模式的产品会复制源文件。构建会更新配套的 `font.md5`。模拟器重新启动程序即可加载新字库。板端需重新生成烧录包并更新 `nuttx_romfs.bin`，该分区容量为 16 MiB。 [板端构建](FloatairBoard_cn.md) · [桌面模拟器](FloatairSimulator_cn.md)
+
 ## 核心能力
 
 | 能力 | 说明 |
@@ -316,7 +344,7 @@ map(2) {
 - 图片资源主要放在 `images/`，以 LVGL 可用的 C 源码形式参与构建。
 - `StringPool.csv` 是多语言字符串池输入。
 - 模拟器构建会把字符串池转换成 JSON 并放入 `jyt_c/system/i18n`。
-- `romfs/` 仅保存系统 TTF；其他静态资源随 App 打包至 `/jyt_c`。
+- `romfs/` 存放用户本地提供的系统 TTF。其他静态资源随 App 打包至 `/jyt_c`。
 - `lfsd/` 提供打包至 `/jyt_c/lfsd` 的默认配置模板。
 
 ## 开发建议
