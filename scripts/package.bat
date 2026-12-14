@@ -189,31 +189,9 @@ exit /b 1
 :pack_burn_files
 call :get_version_info
 set "BURN_PACKAGE_ARCHIVE=%BUILD_DIR%\H6_APP_%VERSION_INFO%.7z"
-for %%F in (
-    "%BUILD_DIR%\nuttx_lfsc.bin"
-    "%BUILD_DIR%\nuttx_lfsd.bin"
-    "%BUILD_DIR%\nuttx_romfs.bin"
-    "%BUILD_DIR%\nuttx_lromfs.bin"
-    "burn_plan.ini"
-) do (
-    if not exist "%%~F" (
-        echo [ERROR] Required burn file was not found: %%~F
-        exit /b 1
-    )
-)
-
-if exist "%BURN_PACKAGE_ARCHIVE%" del /q "%BURN_PACKAGE_ARCHIVE%"
 echo [INFO] Packing burn files to "%BURN_PACKAGE_ARCHIVE%"...
-pushd "%BUILD_DIR%"
-"%SEVEN_ZIP_EXE%" a -t7z "%CD%\H6_APP_%VERSION_INFO%.7z" "nuttx_lfsc.bin" "nuttx_lfsd.bin" "nuttx_romfs.bin" "nuttx_lromfs.bin"
-if errorlevel 1 (
-    popd
-    exit /b 1
-)
-popd
-"%SEVEN_ZIP_EXE%" a -t7z "%BURN_PACKAGE_ARCHIVE%" "burn_plan.ini"
-if errorlevel 1 exit /b 1
-exit /b 0
+"%PYTHON_EXE%" "%~dp0package_release.py" burn-archive --archive "%BURN_PACKAGE_ARCHIVE%" --seven-zip "%SEVEN_ZIP_EXE%"
+exit /b %ERRORLEVEL%
 
 :get_version_info
 set "VERSION_INFO="

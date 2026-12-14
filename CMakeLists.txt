@@ -9,6 +9,13 @@ include(ProductOverlay)
 include(TargetConfig)
 include(ConfigOptions)
 
+set(JY_APP_SYSTEM_FONT "${PROJECT_ROOT}/romfs/system/font/font.ttf")
+if(NOT EXISTS "${JY_APP_SYSTEM_FONT}" OR IS_DIRECTORY "${JY_APP_SYSTEM_FONT}")
+    message(FATAL_ERROR
+        "System font required at ${JY_APP_SYSTEM_FONT}. "
+        "Copy a TrueType (.ttf) font to romfs/system/font/font.ttf before building. See README.md.")
+endif()
+
 jy_app_detect_target_platform(JY_APP_TARGET_PLATFORM)
 message(STATUS "Selected target platform: ${JY_APP_TARGET_PLATFORM}")
 

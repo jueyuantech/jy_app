@@ -6,6 +6,8 @@
 
 这份 README 以仓库里的现有脚本和 CMake 逻辑为准，重点说明“怎么编、怎么跑、运行时依赖放在哪”。
 
+构建前请把自备的 TrueType 字体复制到 `romfs/system/font/font.ttf`。 [主字库准备方法](readme_cn.md#准备主字库)
+
 ## 目录概览
 
 ```text

@@ -29,10 +29,8 @@ dictionary (if you don't want to use the built-in dictionary at first,
 you can disable :c:macro:`LV_IME_PINYIN_USE_DEFAULT_DICT` in ``lv_conf.h``,
 which can save a lot of memory space).
 
-The built-in thesaurus is customized based on the
-**LV_FONT_SIMSUN_16_CJK** font library, which currently only has more
-than ``1,000`` most common CJK radicals, so it is recommended to use
-custom fonts and thesaurus.
+Use a font that covers the characters in your Pinyin dictionary. The
+examples use :c:macro:`LV_FONT_DEFAULT`, which can point to a custom CJK font.
 
 In the process of using the Pinyin input method plug-in, you can change
 the keyboard and dictionary at any time.

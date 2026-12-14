@@ -24,6 +24,36 @@
 
 Floatair 的固件应用层连接手机端协议、眼镜端系统运行时和 LVGL UI。`jy_app` 是这一层的工程实现，覆盖业务页面、系统服务适配、公共 UI 基础设施、桌面模拟验证、ARM 构建和烧录包交付。
 
+## 许可与商业授权
+
+JYTek 有权授权的项目代码采用 [PolyForm Noncommercial 1.0.0](../LICENSE)。在该许可允许的非商业用途范围内，可以免费使用、修改和再分发代码。
+
+任何个人或企业拟将项目代码或其修改版本用于商业用途，例如将其集成至对外销售的眼镜或固件，或用于向其他用户提供收费服务等的，请在开展相关商业使用前联系JYTek， 另行签署授权协议。[商业授权联系邮箱](mailto:service@jytekai.com)
+
+第三方组件及资源适用各自的条款。许可证、归属声明和待核实的资源见 [第三方许可声明](../THIRD_PARTY_NOTICES.md)。
+
+## 准备主字库
+
+板端和桌面模拟器都从 `romfs/system/font/font.ttf` 读取用户提供的构建输入。请选用有权使用并覆盖目标语言的静态 TrueType `.ttf` 字体，在仓库根目录执行以下命令。
+
+```sh
+mkdir -p romfs/system/font
+cp /path/to/your-font.ttf romfs/system/font/font.ttf
+```
+
+Windows PowerShell 中执行以下命令。
+
+```powershell
+New-Item -ItemType Directory -Force romfs/system/font | Out-Null
+Copy-Item -Force 'C:/path/to/your-font.ttf' 'romfs/system/font/font.ttf'
+```
+
+只验证构建时，可以用仓库内的 OFL 测试字体 `lvgl/tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf` 作为复制来源。正式使用时请按目标语言选择字库，分发字库或含字库的产物时遵守字体许可。
+
+分发含自备字库的产物时，可以把字体的版权声明和许可全文保存为 UTF-8 文件 `romfs/system/font/font.LICENSE`，构建会将它纳入随包交付的 `THIRD_PARTY_LICENSES.txt`。
+
+更换字体时覆盖该文件并重新构建。默认 `jytek` 产品从 TTF 生成 `font.bin`，这一步需要构建所用的 Python 环境安装 `Pillow` 和 `fontTools`。使用 TTF 模式的产品会复制源文件。构建会更新配套的 `font.md5`。模拟器重新启动程序即可加载新字库。板端需重新生成烧录包并更新 `nuttx_romfs.bin`，该分区容量为 16 MiB。 [板端构建](FloatairBoard_cn.md) · [桌面模拟器](FloatairSimulator_cn.md)
+
 ## 核心能力
 
 | 能力 | 说明 |
@@ -277,7 +307,7 @@ ARM 和模拟器构建都需要使用 OS 仓导出的 OS SDK 包。直接调用 
 - `scripts/develop.sh` / `scripts/develop.bat`：配置并构建 ARM 目标。
 - `scripts/package.sh` / `scripts/package.bat`：配置并构建 ARM 目标，成功后把 `build/nuttx_lfsc.bin`、`build/nuttx_lfsd.bin`、`build/nuttx_romfs.bin`、`build/nuttx_lromfs.bin` 和仓库根目录 `burn_plan.ini` 打成 `build/H6_APP_<tag>-<count>-g<hash>.7z`。`nuttx_lromfs.bin` 优先使用 `products/<product>/left_romfs/kws/` 下的产品专属 KWS 固件和模型；产品未提供时使用根目录 `left_romfs/kws/` 的默认资源。
 
-该烧录包会把 App 文件系统烧到右腿，并把 KWS ROMFS 烧到左腿。
+该烧录包会把 App 文件系统烧到右腿，并把 KWS ROMFS 烧到左腿。解包后可在根目录查看 `LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `THIRD_PARTY_LICENSES.txt`。
 
 `package.*` 依赖 7-Zip：Linux/macOS 需要 `7z` 或 `7za` 在 `PATH` 中；Windows 会优先查找 `PATH`，再尝试默认安装路径 `C:\Program Files\7-Zip\7z.exe`。
 
@@ -288,7 +318,7 @@ ARM 和模拟器构建都需要使用 OS 仓导出的 OS SDK 包。直接调用 
 1. 创建空的 `jyt_d/`，用于用户配置和缓存。
 2. 复制 `romfs/` 字体和 `lfsc/system/` 静态资源，后者放入 `jyt_c/system/`；默认配置及多语言 JSON 也放入 `jyt_c/`。
 3. 调用 `scripts/StringPool.py` 生成多语言 JSON。
-4. 安装时带上模拟器可执行文件、`simulator_socket.conf`、事件面板、`jyt_c/`、`jyt_d/`、`romfs/` 和 Windows 运行时 DLL。
+4. 安装时带上模拟器可执行文件、`simulator_socket.conf`、事件面板、`jyt_c/`、`jyt_d/`、`romfs/` 和适用的 Windows 运行时 DLL。许可证和第三方许可文件位于安装目录根部。
 
 模拟器详细构建、运行、ADB 转发和事件面板说明请看 [FloatairSimulator_cn.md](FloatairSimulator_cn.md)。
 
@@ -316,7 +346,7 @@ map(2) {
 - 图片资源主要放在 `images/`，以 LVGL 可用的 C 源码形式参与构建。
 - `StringPool.csv` 是多语言字符串池输入。
 - 模拟器构建会把字符串池转换成 JSON 并放入 `jyt_c/system/i18n`。
-- `romfs/` 仅保存系统 TTF；其他静态资源随 App 打包至 `/jyt_c`。
+- `romfs/` 存放用户本地提供的系统 TTF。其他静态资源随 App 打包至 `/jyt_c`。
 - `lfsd/` 提供打包至 `/jyt_c/lfsd` 的默认配置模板。
 
 ## 开发建议

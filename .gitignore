@@ -14,7 +14,6 @@
 /romfs/system/*
 !/romfs/system/font/
 /romfs/system/font/*
-!/romfs/system/font/font.ttf
 /StringPool.csv
 /apps/home/home_cfg.c
 /lfsd/

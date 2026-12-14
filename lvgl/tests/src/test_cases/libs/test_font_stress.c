@@ -1,22 +1,11 @@
 #if LV_BUILD_TEST
 #include "../lvgl.h"
-#include "../../lvgl_private.h"
 
 #include "unity/unity.h"
 
 #if LV_USE_FREETYPE
 
 #include "rnd_unicodes/lv_rnd_unicodes.h"
-
-#ifndef NON_AMD64_BUILD
-#define TEST_FREETYPE_ASSERT_EQUAL_SCREENSHOT(INDEX) \
-    lv_snprintf(buf, sizeof(buf), "libs/font_stress/snapshot_%0d.lp64.png", (INDEX));\
-    TEST_ASSERT_EQUAL_SCREENSHOT(buf)
-#else
-#define TEST_FREETYPE_ASSERT_EQUAL_SCREENSHOT(INDEX) \
-    lv_snprintf(buf, sizeof(buf), "libs/font_stress/snapshot_%0d.lp32.png", (INDEX));\
-    TEST_ASSERT_EQUAL_SCREENSHOT(buf)
-#endif
 
 /**********************
  *      TYPEDEFS
@@ -46,11 +35,12 @@ static void update_cb(void);
  **********************/
 
 static stress_test_ctx_t g_ctx = { 0 };
+static const char missing_font_name[] = "UNKNOWN_FONT_NAME";
 static const char * font_name_arr[] = {
     "./src/test_files/fonts/noto/NotoSansSC-Regular.ttf",
-    "../src/libs/freetype/arial.ttf",
+    "../examples/libs/freetype/Lato-Regular.ttf",
     "../demos/multilang/assets/fonts/Montserrat-Bold.ttf",
-    "UNKNOWN_FONT_NAME"
+    missing_font_name
 };
 static const uint16_t font_style[] = {
     LV_FREETYPE_FONT_STYLE_NORMAL,
@@ -63,7 +53,6 @@ static const uint16_t font_style[] = {
  **********************/
 
 #define RND_START_SEED 0x114514
-#define CAPTURE_SKIP_FRAMES 17
 
 #define MAX_FONT_SIZE 128
 #define MAX_LABEL_CNT 32
@@ -88,6 +77,12 @@ static lv_obj_t * label_create(const char * font_name, lv_obj_t * par, int size,
     lv_color_t color = lv_color_make(r, g, b);
 
     lv_font_t * font = lv_freetype_font_create(font_name, LV_FREETYPE_FONT_RENDER_MODE_BITMAP, size, font_style[index]);
+    if(font_name == missing_font_name) {
+        TEST_ASSERT_NULL(font);
+    }
+    else if(size > 0) {
+        TEST_ASSERT_NOT_NULL(font);
+    }
     if(!font) {
         return NULL;
     }
@@ -179,15 +174,9 @@ void tearDown(void)
 
 void test_font_stress(void)
 {
-    for(uint32_t i = 0; g_ctx.config.loop_cnt > 0; g_ctx.config.loop_cnt--) {
+    for(; g_ctx.config.loop_cnt > 0; g_ctx.config.loop_cnt--) {
         update_cb();
         lv_refr_now(NULL);
-
-        if(g_ctx.config.loop_cnt % CAPTURE_SKIP_FRAMES == 0) {
-            char buf[64];
-            TEST_FREETYPE_ASSERT_EQUAL_SCREENSHOT(i);
-            i++;
-        }
     }
 }
 

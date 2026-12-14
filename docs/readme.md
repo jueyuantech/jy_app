@@ -24,6 +24,36 @@
 
 Floatair's firmware application layer connects phone-side protocols, the glasses system runtime, and LVGL UI. `jy_app` is the engineering implementation of that layer, covering business pages, system-service adapters, shared UI infrastructure, desktop simulation, ARM builds, and burn-package delivery.
 
+## Licensing and commercial use
+
+Project code that JYTek has the right to license is available under the [PolyForm Noncommercial License 1.0.0](../LICENSE). You may use, modify, and redistribute that code free of charge for noncommercial purposes permitted by the license.
+
+Before using the project code or a modified version commercially, individuals and companies must contact JYTek and sign a separate license agreement. Examples of commercial use include integrating the code into glasses or firmware sold to customers and using it to provide paid services to other users. [Commercial licensing contact](mailto:service@jytekai.com)
+
+Third-party components and assets are governed by their respective terms. See the [third-party notices](../THIRD_PARTY_NOTICES.md) for licenses, attributions, and assets with unverified redistribution rights.
+
+## Supply a system font
+
+Both the ARM app and the desktop simulator require a locally supplied font at `romfs/system/font/font.ttf`. Choose a static TrueType `.ttf` font you have permission to use and that covers your target languages. Run these commands from the repository root.
+
+```sh
+mkdir -p romfs/system/font
+cp /path/to/your-font.ttf romfs/system/font/font.ttf
+```
+
+On Windows, use PowerShell.
+
+```powershell
+New-Item -ItemType Directory -Force romfs/system/font | Out-Null
+Copy-Item -Force 'C:/path/to/your-font.ttf' 'romfs/system/font/font.ttf'
+```
+
+For a build check, you can copy the OFL-licensed test fixture at `lvgl/tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf`. Follow the font's license when distributing it or any build that contains it.
+
+To include the locally supplied font's copyright and license text in `THIRD_PARTY_LICENSES.txt`, save those terms as a UTF-8 file at `romfs/system/font/font.LICENSE` before building the release.
+
+To change fonts, overwrite the local file and rebuild. The default `jytek` product converts it to `font.bin` using `Pillow` and `fontTools` in the build's Python environment. Products using TTF mode copy the TTF into the output. The build also updates `font.md5`. Restart the simulator after rebuilding. For a device, rebuild the burn package and flash the updated `nuttx_romfs.bin`. The font partition is limited to 16 MiB. [Board setup](FloatairBoard.md) · [Desktop simulator](FloatairSimulator.md)
+
 ## Capabilities
 
 | Capability | Description |
@@ -277,7 +307,7 @@ Board-side convenience scripts are split by purpose:
 - `scripts/develop.sh` / `scripts/develop.bat`: configure and build the ARM target.
 - `scripts/package.sh` / `scripts/package.bat`: configure and build the ARM target, then package `build/nuttx_lfsc.bin`, `build/nuttx_lfsd.bin`, `build/nuttx_romfs.bin`, `build/nuttx_lromfs.bin`, and repository-root `burn_plan.ini` as `build/H6_APP_<tag>-<count>-g<hash>.7z`. `nuttx_lromfs.bin` uses product-specific KWS firmware and model from `products/<product>/left_romfs/kws/` when present, otherwise it uses the defaults under repository-root `left_romfs/kws/`.
 
-This burn package writes the app filesystems to the right temple and the KWS ROMFS to the left temple.
+This burn package writes the app filesystems to the right temple and the KWS ROMFS to the left temple. The archive root contains `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `THIRD_PARTY_LICENSES.txt`.
 
 `package.*` requires 7-Zip. On Linux/macOS, `7z` or `7za` must be available in `PATH`. On Windows, the script checks `PATH` first and then the default install path `C:\Program Files\7-Zip\7z.exe`.
 
@@ -288,7 +318,7 @@ The simulator supports Linux, macOS, Windows MinGW, and Windows MSVC. After buil
 1. Create an empty `jyt_d/` for user configuration and caches.
 2. Copy `romfs/` fonts and `lfsc/system/` assets, placing the latter under `jyt_c/system/`; defaults and translation JSON also go under `jyt_c/`.
 3. Run `scripts/StringPool.py` to generate multi-language JSON.
-4. During install, include the simulator executable, `simulator_socket.conf`, event panel, `jyt_c/`, `jyt_d/`, `romfs/`, and Windows runtime DLLs.
+4. During install, include the simulator executable, `simulator_socket.conf`, event panel, `jyt_c/`, `jyt_d/`, `romfs/`, and applicable Windows runtime DLLs. Place the project license and third-party notices at the root of the install directory.
 
 For simulator build, run, ADB forwarding, and event panel details, see [FloatairSimulator.md](FloatairSimulator.md).
 
@@ -316,7 +346,7 @@ The protocol selects a module by `id`. System messages are further dispatched by
 - Image resources are mainly under `images/` and are built as LVGL-compatible C source files.
 - `StringPool.csv` is the multi-language string pool input.
 - Simulator builds convert the string pool into JSON under `jyt_c/system/i18n`.
-- `romfs/` contains only the system TTF; other static assets are packaged with the App under `/jyt_c`.
+- `romfs/` holds the locally supplied system TTF. Other static assets are packaged with the App under `/jyt_c`.
 - `lfsd/` supplies default configuration templates packaged under `/jyt_c/lfsd`.
 
 ## Development Notes

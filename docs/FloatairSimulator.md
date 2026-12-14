@@ -6,6 +6,8 @@ Chinese version: [FloatairSimulator_cn.md](FloatairSimulator_cn.md)
 
 This document follows the scripts and CMake logic in the repository. It focuses on how to build, how to run, and where runtime dependencies are placed.
 
+Before building, copy your TrueType font to `romfs/system/font/font.ttf`. [System font setup](readme.md#supply-a-system-font)
+
 ## Directory Overview
 
 ```text
