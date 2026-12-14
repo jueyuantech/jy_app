@@ -15,6 +15,8 @@ cp /path/to/your-font.ttf romfs/system/font/font.ttf
 
 ## 许可与商业授权
 
-JYTek 有权授权的项目代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)。在该许可允许的非商业用途范围内，可以免费使用、修改和再分发代码。商业使用前，请联系 JYTek 取得单独授权。 [商业授权联系邮箱](mailto:service@jytekai.com)
+JYTek 有权授权的项目代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)。在该许可允许的非商业用途范围内，可以免费使用、修改和再分发代码。
 
-仓库中的第三方代码、字体和其他资源适用各自的条款。未确认再分发权的文件见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。
+任何个人或企业拟将项目代码或其修改版本用于商业用途，例如将其集成至对外销售的眼镜或固件，或用于向其他用户提供收费服务等的，请在开展相关商业使用前联系JYTek， 另行签署授权协议。[商业授权联系邮箱](mailto:service@jytekai.com)
+
+第三方组件及资源适用各自的条款。许可证、归属声明和待核实的资源见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。

@@ -28,7 +28,7 @@ Floatair's firmware application layer connects phone-side protocols, the glasses
 
 Project code that JYTek has the right to license is available under the [PolyForm Noncommercial License 1.0.0](../LICENSE). You may use, modify, and redistribute that code free of charge for noncommercial purposes permitted by the license.
 
-Obtain a separate license from JYTek before using the project code commercially, such as integrating it into glasses or firmware sold to customers or using it to provide a paid service. [Commercial licensing contact](mailto:service@jytekai.com)
+Before using the project code or a modified version commercially, individuals and companies must contact JYTek and sign a separate license agreement. Examples of commercial use include integrating the code into glasses or firmware sold to customers and using it to provide paid services to other users. [Commercial licensing contact](mailto:service@jytekai.com)
 
 Third-party components and assets are governed by their respective terms. See the [third-party notices](../THIRD_PARTY_NOTICES.md) for licenses, attributions, and assets with unverified redistribution rights.
 
