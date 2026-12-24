@@ -16,17 +16,10 @@ extern "C" {
 #include <stdint.h>
 
 /**********************
- *  STATIC PROTOTYPES
- **********************/
-static hb_blob_t * lv_text_shape_hb_reference_table(hb_face_t * face, hb_tag_t tag, void * user_data);
-static void lv_text_shape_hb_destroy_table(void * data);
-static hb_direction_t lv_text_shape_hb_direction(lv_base_dir_t base_dir);
-static bool lv_text_shape_hb_to_px(hb_position_t value, int32_t * px_out);
-
-/**********************
  *  STATIC FUNCTIONS
  **********************/
 
+#if LV_USE_TINY_TTF
 static hb_blob_t * lv_text_shape_hb_reference_table(hb_face_t * face, hb_tag_t tag, void * user_data)
 {
     LV_UNUSED(face);
@@ -43,12 +36,38 @@ static hb_blob_t * lv_text_shape_hb_reference_table(hb_face_t * face, hb_tag_t t
                           static_cast<unsigned int>(table_size),
                           HB_MEMORY_MODE_READONLY,
                           table_data,
-                          lv_text_shape_hb_destroy_table);
+                          lv_free);
 }
+#endif
 
-static void lv_text_shape_hb_destroy_table(void * data)
+static hb_font_t * lv_text_shape_create_font(const lv_font_t *font)
 {
-    lv_free(data);
+    if(font->shaping) return font->shaping->reference_font(font);
+#if LV_USE_TINY_TTF
+    int32_t hb_scale = 0;
+    if(!lv_tiny_ttf_get_hb_scale(font, &hb_scale)) {
+        return NULL;
+    }
+
+    hb_face_t * face = hb_face_create_for_tables(lv_text_shape_hb_reference_table,
+                                                 const_cast<lv_font_t *>(font),
+                                                 NULL);
+    if(face == NULL) {
+        return NULL;
+    }
+
+    hb_font_t * hb_font = hb_font_create(face);
+    hb_face_destroy(face);
+    if(hb_font == NULL) {
+        return NULL;
+    }
+
+    hb_font_set_scale(hb_font, hb_scale, hb_scale);
+    hb_ot_font_set_funcs(hb_font);
+    return hb_font;
+#else
+    return NULL;
+#endif
 }
 
 static hb_direction_t lv_text_shape_hb_direction(lv_base_dir_t base_dir)
@@ -90,6 +109,19 @@ static bool lv_text_shape_hb_to_px(hb_position_t value, int32_t * px_out)
  *   GLOBAL FUNCTIONS
  **********************/
 
+/* Keep marks, conjuncts and joiners attached even when a single cluster exceeds
+ * the bounded HarfBuzz run used to inspect a soft break. */
+extern "C" bool lv_text_shape_cluster_continues(uint32_t left, uint32_t right)
+{
+    hb_unicode_funcs_t *unicode = hb_unicode_funcs_get_default();
+    const auto category = hb_unicode_general_category(unicode, right);
+    return category == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
+           category == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK ||
+           category == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK ||
+           hb_unicode_combining_class(unicode, left) == HB_UNICODE_COMBINING_CLASS_VIRAMA ||
+           left == 0x200d || right == 0x200c || right == 0x200d;
+}
+
 extern "C" bool lv_text_shape_hb_run(const lv_font_t * font, const char * text, uint32_t byte_len,
                                      lv_base_dir_t base_dir, lv_text_shape_run_t * run_out)
 {
@@ -97,26 +129,10 @@ extern "C" bool lv_text_shape_hb_run(const lv_font_t * font, const char * text, 
         return false;
     }
 
-    int32_t hb_scale = 0;
-    if(!lv_tiny_ttf_get_hb_scale(font, &hb_scale)) {
-        return false;
-    }
-
-    hb_face_t * face = hb_face_create_for_tables(lv_text_shape_hb_reference_table,
-                                                 const_cast<lv_font_t *>(font),
-                                                 NULL);
-    if(face == NULL) {
-        return false;
-    }
-
-    hb_font_t * hb_font = hb_font_create(face);
-    hb_face_destroy(face);
-    if(hb_font == NULL) {
-        return false;
-    }
-
-    hb_font_set_scale(hb_font, hb_scale, hb_scale);
-    hb_ot_font_set_funcs(hb_font);
+    const lv_font_shaping_t * shaping = font->shaping;
+    if(shaping && shaping->max_bytes && byte_len > shaping->max_bytes) return false;
+    hb_font_t * hb_font = lv_text_shape_create_font(font);
+    if(!hb_font) return false;
 
     hb_buffer_t * buffer = hb_buffer_create();
     if(buffer == NULL) {
@@ -138,13 +154,9 @@ extern "C" bool lv_text_shape_hb_run(const lv_font_t * font, const char * text, 
     unsigned int glyph_count = 0;
     hb_glyph_info_t * infos = hb_buffer_get_glyph_infos(buffer, &glyph_count);
     hb_glyph_position_t * positions = hb_buffer_get_glyph_positions(buffer, &glyph_count);
-    if(glyph_count == 0 || infos == NULL || positions == NULL) {
-        hb_buffer_destroy(buffer);
-        hb_font_destroy(hb_font);
-        return false;
-    }
-
-    if(sizeof(lv_text_shape_glyph_t) > SIZE_MAX / static_cast<size_t>(glyph_count)) {
+    bool valid_count = glyph_count > 0 && sizeof(lv_text_shape_glyph_t) <= SIZE_MAX / glyph_count;
+    if(shaping && shaping->max_glyphs) valid_count = valid_count && glyph_count <= shaping->max_glyphs;
+    if(!hb_buffer_allocation_successful(buffer) || !valid_count || infos == NULL || positions == NULL) {
         hb_buffer_destroy(buffer);
         hb_font_destroy(hb_font);
         return false;
@@ -160,7 +172,7 @@ extern "C" bool lv_text_shape_hb_run(const lv_font_t * font, const char * text, 
 
     int64_t width = 0;
     for(unsigned int i = 0; i < glyph_count; i++) {
-        if(infos[i].codepoint == 0) {
+        if(infos[i].codepoint == 0 || infos[i].cluster >= byte_len) {
             lv_free(glyphs);
             hb_buffer_destroy(buffer);
             hb_font_destroy(hb_font);

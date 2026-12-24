@@ -204,27 +204,43 @@ Build modules are split by responsibility:
 
 `JY_APP_PRODUCT` selects the product overlay. The default value is `jytek`. During CMake configuration, the overlay is cleaned first and then the selected product overlay is applied.
 
-Each `products/<product>/lfsd/` directory contains that product's complete LFSD input, including shared resources and product-specific configuration. The repository-root `lfsd/` is only a generated working copy used during product synchronization and builds; the entire directory is ignored by Git and contains no version-controlled source files.
-
-Overlay cleanup clears the root `lfsd/` directory before copying the selected product's complete tree into it. Product switches must use this synchronization flow so files from the previous product cannot remain. Changes to shared LFSD resources must be propagated to every product that uses them.
+Base products provide a complete LFSD input in `products/<product>/lfsd/`. The repository-root `lfsd/` directory is a Git-ignored build working copy. Synchronization clears the working copy, then copies each product's files in inheritance order. A derived product's file takes precedence at the same relative path.
 
 Each logical Speech App owns its configuration at `products/<product>/lfsd/apps/<app>/config.json`; do not add a shared `apps/speech/config.json` for multiple Speech entries.
 The `borderedstt` setting controls whether STT text uses bordered bubbles aligned left or right by message `area`; an absent or `false` value keeps the unbordered layout.
 
 Each `products/<product>/product.json` is an allowlist of compiled App modules and declares logical App names, message IDs, common roles, and capabilities. The build collects only the selected `apps/<app>/` directories and generates the identity definitions and registration table in the build directory.
 
-`apps/common/` contains shared App-layer implementations without product identities, and each product selects the required shared submodules through `common_modules`. Logical entries that reuse those runtimes export static profile descriptors, so private entry directories can be removed without duplicating Speech, Phone, or STT view code.
+`apps/common/` contains shared App-layer implementations without product identities, and each product selects the required shared submodules through `common_modules`. Logical entries that reuse those runtimes export static profile descriptors, so private entry directories can be removed without duplicating Speech or STT view code.
 
 #### `product.json` Fields
 
-Top-level fields:
+Set `from` to inherit from a sibling product. A derived manifest declares its own `schema_version` and `product`, plus any additions and overrides. This example inherits `jytek` and appends font size 36.
+
+```json
+{
+  "schema_version": 1,
+  "product": "jytek_large_font",
+  "from": "jytek",
+  "font_sizes.append": [36]
+}
+```
+
+Objects merge recursively. Arrays and scalar values replace inherited values. Use `<field>.append` to extend existing top-level arrays and `null` to remove inherited fields. Derived products can supply images, audio, LFSD files, `StringPool.csv`, and `apps/home/home_cfg.c` at the same relative paths. The closest product with a left ROMFS directory supplies the entire directory.
+
+A derived product can add strings with `StringPool.append.csv`. Use the same locale columns as the inherited `StringPool.csv` and give each added string a new `StringID`.
+
+Every manifest must declare `schema_version` and `product`. Other required fields may come from a base product.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `schema_version` | Yes | Manifest format version. Only `1` is currently supported. |
 | `product` | Yes | Product name. It must exactly match the `products/<product>/` directory name and may contain only letters, digits, underscores, and hyphens. |
-| `status_bar_headset` | No | Enables headset attachment status in the status bar. Defaults to `false`; when enabled, the status bar shows separate left, right, and dual-headset states. |
+| `from` | No | Name of the base product. |
+| `<field>.append` | No | Entries to append to a top-level array, for example `apps.append`, `modules.append`, or `font_sizes.append`. |
+| `status_bar_headset` | No | Enables headset attachment status in the status bar. Defaults to `false`. The `classic` status bar shows separate left, right, and dual-headset states. |
 | `bt_disconnect_policy` | No | Bluetooth waiting scope: `global` (default, global overlay) or `app` (only Apps declaring `requires_phone`). Independent of `system_bt_disconnect_overlay`, which selects the overlay layout. |
+| `requires_phone_apps` | No | App keys that receive the `requires_phone` capability. A derived product can use this field to apply the requirement to inherited Apps. |
 | `home_view` | No | Home menu transition: omitted, `1`, or `"1"` uses static switching; `2` or `"2"` slides the icons. Only `jytek` enables sliding; menu, routing, and onboarding logic remain shared. |
 | `home_status_bar_position` | No | Home status bar position: `bottom` (default) or `top`. |
 | `home_guide_step2_mode` | No | Home boot-guide Step 2 demo App and language bar: `translate` (default, translation with two languages), `transcribe` (transcription with one language), or `hidden` (translation with no language bar). |

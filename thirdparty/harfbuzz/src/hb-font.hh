@@ -205,10 +205,10 @@ struct hb_font_t
     float x2 = em_fscale_x (extents->x_bearing + extents->width);
     float y2 = em_fscale_y (extents->y_bearing + extents->height);
 
-    extents->x_bearing = floorf (x1);
-    extents->y_bearing = floorf (y1);
-    extents->width = ceilf (x2) - extents->x_bearing;
-    extents->height = ceilf (y2) - extents->y_bearing;
+    extents->x_bearing = hb_float_to_int<hb_position_t> (floorf (x1));
+    extents->y_bearing = hb_float_to_int<hb_position_t> (floorf (y1));
+    extents->width = hb_float_to_int<hb_position_t> (ceilf (x2) - extents->x_bearing);
+    extents->height = hb_float_to_int<hb_position_t> (ceilf (y2) - extents->y_bearing);
   }
 
   void synthetic_glyph_extents (hb_glyph_extents_t *extents)
@@ -221,8 +221,8 @@ struct hb_font_t
       hb_position_t x2 = extents->x_bearing + extents->width;
       hb_position_t y2 = extents->y_bearing + extents->height;
 
-      x1 += floorf (hb_min (y1 * slant_xy, y2 * slant_xy));
-      x2 += ceilf (hb_max (y1 * slant_xy, y2 * slant_xy));
+      x1 = hb_float_to_int<hb_position_t> (x1 + floorf (hb_min (y1 * slant_xy, y2 * slant_xy)));
+      x2 = hb_float_to_int<hb_position_t> (x2 + ceilf (hb_max (y1 * slant_xy, y2 * slant_xy)));
 
       extents->x_bearing = x1;
       extents->width = x2 - extents->x_bearing;
@@ -652,7 +652,7 @@ struct hb_font_t
     {
       /* Slant */
       if (slant_xy)
-        *x += roundf (*y * slant_xy);
+        *x = hb_float_to_int<hb_position_t> (*x + roundf (*y * slant_xy));
 
       /* Embolden */
       if (!embolden_in_place)
@@ -784,7 +784,7 @@ struct hb_font_t
   {
     if (!get_font_h_extents (extents))
     {
-      extents->ascender = y_scale * .8;
+      extents->ascender = static_cast<hb_position_t> (y_scale * .8);
       extents->descender = extents->ascender - y_scale;
       extents->line_gap = 0;
     }
@@ -1144,15 +1144,13 @@ struct hb_font_t
 
     x_multf = x_scale / upem;
     y_multf = y_scale / upem;
-    bool x_neg = x_scale < 0;
-    x_mult = (x_neg ? -((int64_t) -x_scale << 16) : ((int64_t) x_scale << 16)) / upem;
-    bool y_neg = y_scale < 0;
-    y_mult = (y_neg ? -((int64_t) -y_scale << 16) : ((int64_t) y_scale << 16)) / upem;
+    x_mult = static_cast<int64_t> (x_multf * 65536.f);
+    y_mult = static_cast<int64_t> (y_multf * 65536.f);
 
     is_synthetic =  x_embolden || y_embolden || slant;
 
-    x_strength = roundf (abs (x_scale) * x_embolden);
-    y_strength = roundf (abs (y_scale) * y_embolden);
+    x_strength = hb_round_to_int<int32_t> (fabsf (static_cast<float> (x_scale)) * x_embolden);
+    y_strength = hb_round_to_int<int32_t> (fabsf (static_cast<float> (y_scale)) * y_embolden);
 
     slant_xy = y_scale ? slant * x_scale / y_scale : 0.f;
 

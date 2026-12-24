@@ -607,14 +607,14 @@ static msgbox_key_t msgbox_key_handler(msgbox_t* box, lv_event_code_t code)
  * @param[in] code LVGL 事件码。
  * @return 返回事件处理结果。
  */
-msgbox_event_result_t msgbox_handle_active_event(lv_event_code_t code)
+bool msgbox_handle_active_event(lv_event_code_t code)
 {
     msgbox_t* box = s_active_msgbox;
     msgbox_key_t result = MSGBOX_KEY_NONE;
 
     if (!msgbox_is_valid(box) || msgbox_is_hidden(box)) {
         s_active_msgbox = NULL;
-        return MSGBOX_EVENT_IGNORED;
+        return false;
     }
 
     switch (code) {
@@ -623,7 +623,7 @@ msgbox_event_result_t msgbox_handle_active_event(lv_event_code_t code)
         if (box->cb) {
             box->cb(box, MSGBOX_KEY_DISMISS, box->user_data);
         }
-        return MSGBOX_EVENT_CONSUMED_LOCAL;
+        return true;
     case LV_EVENT_GESTURE_RIGHT:
     case LV_EVENT_GESTURE_LEFT:
     case LV_EVENT_CLICKED:
@@ -632,9 +632,9 @@ msgbox_event_result_t msgbox_handle_active_event(lv_event_code_t code)
         if (result != MSGBOX_KEY_NONE && box->cb) {
             box->cb(box, result, box->user_data);
         }
-        return MSGBOX_EVENT_CONSUMED_LOCAL;
+        return true;
     default:
-        return MSGBOX_EVENT_IGNORED;
+        return false;
     }
 }
 
@@ -702,10 +702,6 @@ bool msgbox_show_local(const char* title,
     return true;
 }
 
-/**
- * @brief 关闭 Classic 本地确认框。
- * @return 无返回值。
- */
 void msgbox_dismiss_local(void) {
     if (s_local_msgbox != NULL) {
         msgbox_destroy(s_local_msgbox);
@@ -721,43 +717,4 @@ void msgbox_dismiss_local(void) {
  */
 bool msgbox_is_local_active(void) {
     return msgbox_is_valid(s_local_msgbox) && !msgbox_is_hidden(s_local_msgbox);
-}
-
-/**
- * @brief 判断 Classic 实现是否支持手机 TapMsgbox 协议。
- * @return 始终返回 `false`。
- */
-bool msgbox_remote_supported(void) {
-    return false;
-}
-
-/**
- * @brief 拒绝显示手机协议下发的 TapMsgBox。
- * @param[in] title 第一行正文。
- * @param[in] hint 第二行操作提示。
- * @return 始终返回 `false`。
- */
-bool msgbox_show_remote(const char* title, const char* hint) {
-    (void)title;
-    (void)hint;
-    return false;
-}
-
-/**
- * @brief 拒绝显示手机协议下发的下载进度框。
- * @param[in] title 第一行正文。
- * @param[in] progress 进度值。
- * @return 始终返回 `false`。
- */
-bool msgbox_show_remote_progress(const char* title, uint8_t progress) {
-    (void)title;
-    (void)progress;
-    return false;
-}
-
-/**
- * @brief 处理 Classic 产品的远端关闭请求。
- * @return 无返回值。
- */
-void msgbox_dismiss_remote(void) {
 }

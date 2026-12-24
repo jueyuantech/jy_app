@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .product_manifest import ProductManifest, load_product_manifest
+else:
+    from product_manifest import ProductManifest, load_product_manifest
 
 
 CAPABILITIES = {
@@ -25,6 +29,7 @@ CAPABILITIES = {
 HOME_ACTIONS = {
     "set_view": "PRODUCT_APP_HOME_ACTION_SET_VIEW",
     "open_assistant": "PRODUCT_APP_HOME_ACTION_OPEN_ASSISTANT",
+    "launch_phone_app": "PRODUCT_APP_HOME_ACTION_LAUNCH_PHONE_APP",
 }
 
 ROLES = {
@@ -44,27 +49,10 @@ HOME_GUIDE_STEP2_MODES = {
     "translate": "PRODUCT_HOME_GUIDE_STEP2_MODE_TRANSLATE",
 }
 
+SYSTEM_BT_DISCONNECT_OVERLAY_DIR = "system/product_overlay"
+
 def fail(message: str) -> None:
     raise ValueError(message)
-
-
-def load_manifest(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        fail(f"product manifest not found: {path}")
-    except json.JSONDecodeError as exc:
-        fail(f"invalid product manifest {path}: {exc}")
-    if not isinstance(data, dict):
-        fail(f"product manifest root must be an object: {path}")
-    if data.get("schema_version") != 1:
-        fail(f"unsupported product manifest schema_version: {data.get('schema_version')!r}")
-    product_name = data.get("product")
-    if not isinstance(product_name, str) or not MODULE_PATTERN.fullmatch(product_name):
-        fail(f"product is invalid: {product_name!r}")
-    if product_name != path.parent.name:
-        fail(f"product name {product_name!r} does not match directory {path.parent.name!r}")
-    return data
 
 
 def parse_font_sizes(data: dict[str, Any]) -> list[int]:
@@ -198,6 +186,10 @@ def parse_apps(
     raw_apps = data.get("apps")
     if not isinstance(raw_apps, list) or not raw_apps:
         fail("apps must be a non-empty array")
+    phone_app_keys = data.get("requires_phone_apps", [])
+    if not isinstance(phone_app_keys, list) or any(not isinstance(key, str) or not key for key in phone_app_keys):
+        fail("requires_phone_apps must be an array of non-empty app keys")
+    phone_apps = set(phone_app_keys)
 
     apps: list[dict[str, Any]] = []
     by_key: dict[str, dict[str, Any]] = {}
@@ -247,7 +239,7 @@ def parse_apps(
         if not isinstance(raw_capabilities, list):
             fail(f"apps[{index}].capabilities must be an array")
 
-        capability_names: list[str] = []
+        capability_names = ["requires_phone"] if key in phone_apps else []
         for capability in raw_capabilities:
             if capability not in CAPABILITIES:
                 fail(f"app {key} has unknown capability: {capability!r}")
@@ -268,6 +260,9 @@ def parse_apps(
         names.add(name)
         macros.add(macro)
 
+    unknown_phone_apps = phone_apps - by_key.keys()
+    if unknown_phone_apps:
+        fail(f"requires_phone_apps references unknown apps: {', '.join(sorted(unknown_phone_apps))}")
     return apps, by_key
 
 
@@ -278,6 +273,8 @@ def parse_roles(data: dict[str, Any], apps_by_key: dict[str, dict[str, Any]]) ->
 
     roles: dict[str, str] = {}
     for role, enum_name in ROLES.items():
+        if role in ("guide", "langselection") and role not in raw_roles:
+            continue
         app_key = raw_roles.get(role)
         if not isinstance(app_key, str) or app_key not in apps_by_key:
             fail(f"role {role} must reference an app key")
@@ -357,15 +354,30 @@ def cmake_quote(value: str) -> str:
 
 def write_sources_cmake(
     output: Path,
-    manifest: Path,
+    manifest: ProductManifest,
     common_modules: list[str],
     modules: list[dict[str, str]],
+    font_config: tuple[str, int, int],
 ) -> None:
+    font_type, bitmap_font_size, bitmap_bpp = font_config
     lines = [
         "# 由 scripts/generate_product_apps.py 自动生成，请勿手动修改。",
-        f'set(PRODUCT_APP_MANIFEST "{cmake_quote(str(manifest))}")',
-        "set(PRODUCT_APP_COMMON_MODULES",
+        f'set(PRODUCT_APP_MANIFEST "{cmake_quote(str(manifest.paths[-1]))}")',
+        f'set(JY_APP_FONT_TYPE "{font_type}")',
+        f'set(JY_APP_BITMAP_FONT_SIZE "{bitmap_font_size}")',
+        f'set(JY_APP_BITMAP_BPP "{bitmap_bpp}")',
+        "set(PRODUCT_MANIFEST_INPUTS",
     ]
+    lines.extend(f'    "{cmake_quote(str(path))}"' for path in manifest.paths)
+    lines.extend([")", "set(PRODUCT_RESOURCE_DIRS"])
+    lines.extend(f'    "{cmake_quote(str(path.parent))}"' for path in manifest.paths)
+    lines.extend([")", "set(PRODUCT_SYSTEM_BT_DISCONNECT_OVERLAYS"])
+    if manifest.data.get("system_bt_disconnect_overlay", False):
+        lines.extend(
+            f'    "{SYSTEM_BT_DISCONNECT_OVERLAY_DIR}/{path.parent.name}_system_bt_disconnect_overlay.ui.json"'
+            for path in reversed(manifest.paths)
+        )
+    lines.extend([")", "set(PRODUCT_APP_COMMON_MODULES"])
     lines.extend(f'    "{module}"' for module in common_modules)
     lines.extend([
         ")",
@@ -585,7 +597,8 @@ def write_registry_source(
 
 
 def generate(manifest: Path, apps_dir: Path, output_dir: Path) -> None:
-    data = load_manifest(manifest)
+    resolved = load_product_manifest(manifest)
+    data = resolved.data
     bt_disconnect_policy = data.get("bt_disconnect_policy", "global")
     if bt_disconnect_policy not in ("global", "app"):
         fail("bt_disconnect_policy must be global or app")
@@ -603,12 +616,14 @@ def generate(manifest: Path, apps_dir: Path, output_dir: Path) -> None:
         apps_by_key,
     )
     home_guide_apps = parse_home_guide_apps(data, apps_by_key, home_guide_step2_app_macro)
+
     output_dir.mkdir(parents=True, exist_ok=True)
     write_sources_cmake(
         output_dir / "product_app_sources.cmake",
-        manifest,
+        resolved,
         common_modules,
         modules,
+        (font_type, bitmap_font_size, bitmap_bpp),
     )
     write_definitions_header(
         output_dir / "product_app_generated.h",

@@ -982,9 +982,9 @@ menu "LVGL configuration"
 
 		config LV_USE_HARFBUZZ_SHAPER
 			bool "Use HarfBuzz for complex text shaping"
-			default n
+			default y
 			help
-			  Enable HarfBuzz shaping for runtime TTF fonts that expose glyph-id rendering.
+			  Enable HarfBuzz shaping for TTF and bitmap fonts that expose glyph-id rendering.
 			  This keeps unsupported fonts on the regular LVGL text path.
 	endmenu
 

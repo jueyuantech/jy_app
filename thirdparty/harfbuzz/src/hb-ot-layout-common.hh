@@ -2630,7 +2630,7 @@ struct hb_scalar_cache_t
     if (unlikely (i >= length)) return;
     auto *values = &static_values[0];
     auto *cached_value = &values[i];
-    *cached_value = roundf(value * MULTIPLIER);
+    *cached_value = hb_round_to_int<int> (value * MULTIPLIER);
   }
 
   private:
@@ -2715,9 +2715,9 @@ struct VarRegionList
         Triple *coords;
         if (region->has (tag, &coords))
         {
-          var_region_rec.startCoord.set_float (coords->minimum);
-          var_region_rec.peakCoord.set_float (coords->middle);
-          var_region_rec.endCoord.set_float (coords->maximum);
+          var_region_rec.startCoord.set_float (static_cast<float> (coords->minimum));
+          var_region_rec.peakCoord.set_float (static_cast<float> (coords->middle));
+          var_region_rec.endCoord.set_float (static_cast<float> (coords->maximum));
         }
         else
         {
@@ -3956,8 +3956,10 @@ struct ConditionAxisRange
     if (axes_triple_distances.has (*axis_tag, &triple_dists))
       axis_triple_distances = *triple_dists;
 
-    float normalized_min = renormalizeValue ((double) filterRangeMinValue.to_float (), axis_limit, axis_triple_distances, false);
-    float normalized_max = renormalizeValue ((double) filterRangeMaxValue.to_float (), axis_limit, axis_triple_distances, false);
+    float normalized_min = static_cast<float> (
+        renormalizeValue ((double) filterRangeMinValue.to_float (), axis_limit, axis_triple_distances, false));
+    float normalized_max = static_cast<float> (
+        renormalizeValue ((double) filterRangeMaxValue.to_float (), axis_limit, axis_triple_distances, false));
     out->filterRangeMinValue.set_float (normalized_min);
     out->filterRangeMaxValue.set_float (normalized_max);
 
@@ -3984,9 +3986,9 @@ struct ConditionAxisRange
       axis_set_by_user = true;
     }
 
-    float axis_min_val = axis_range.minimum;
-    float axis_default_val = axis_range.middle;
-    float axis_max_val = axis_range.maximum;
+    float axis_min_val = static_cast<float> (axis_range.minimum);
+    float axis_default_val = static_cast<float> (axis_range.middle);
+    float axis_max_val = static_cast<float> (axis_range.maximum);
 
     float filter_min_val = filterRangeMinValue.to_float ();
     float filter_max_val = filterRangeMaxValue.to_float ();

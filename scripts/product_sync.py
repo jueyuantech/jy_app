@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
 import shutil
 import sys
 from pathlib import Path
+
+if __package__:
+    from .product_manifest import PRODUCT_NAME_PATTERN, load_product_manifest
+else:
+    from product_manifest import PRODUCT_NAME_PATTERN, load_product_manifest
 
 
 def print_info(message: str) -> None:
@@ -25,10 +31,6 @@ def print_error(message: str) -> None:
     print(f"[ERROR] {message}", file=sys.stderr)
 
 
-def is_valid_product_name(name: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z0-9_-]+", name))
-
-
 def list_products(products_dir: Path) -> list[str]:
     if not products_dir.is_dir():
         return []
@@ -39,14 +41,16 @@ def list_products(products_dir: Path) -> list[str]:
     return sorted(names)
 
 
+STRING_POOL = Path("StringPool.csv")
+STRING_POOL_APPEND = Path("StringPool.append.csv")
 PRODUCT_FILE_OVERLAYS = (
     (Path("apps") / "home" / "home_cfg.c", Path("apps") / "home" / "home_cfg.c"),
-    (Path("StringPool.csv"), Path("StringPool.csv")),
+    (STRING_POOL, STRING_POOL),
 )
 
-PRODUCT_TREE_SYNCS = (
-    Path("lfsd"),
-)
+IMAGES_DIR = Path("lfsc/system/images")
+AUDIO_DIR = Path("lfsc/system/audio")
+PRODUCT_TREE_OVERLAYS = (IMAGES_DIR, AUDIO_DIR, Path("lfsd"))
 
 UI_RES_JSON = Path("ui.res.json")
 JYTC_SYSTEM_IMAGES_DIR = "/jyt_c/system/images"
@@ -69,25 +73,19 @@ def clear_directory_contents(directory: Path, preserve_names: set[str] | None = 
             entry.unlink()
 
 
-def copy_tree(src_dir: Path, dst_dir: Path) -> tuple[int, int]:
-    if not src_dir.is_dir():
-        return 0, 0
-
-    total = 0
-    copied = 0
+def copy_tree(src_dir: Path, dst_dir: Path) -> None:
     for root, dirs, files in os.walk(src_dir):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".svn")]
         root_path = Path(root)
         rel_root = root_path.relative_to(src_dir)
         for filename in files:
-            total += 1
             src_file = root_path / filename
             rel_file = rel_root / filename
             dst_file = dst_dir / rel_file
             dst_file.parent.mkdir(parents=True, exist_ok=True)
+            if dst_file.is_dir():
+                raise RuntimeError(f"product file would replace a directory: {dst_file}")
             shutil.copy2(src_file, dst_file)
-            copied += 1
-    return total, copied
 
 
 def copy_file(src_file: Path, dst_file: Path) -> None:
@@ -95,6 +93,41 @@ def copy_file(src_file: Path, dst_file: Path) -> None:
         raise RuntimeError(f"product file not found: {src_file}")
     dst_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src_file, dst_file)
+
+
+def read_string_pool(path: Path) -> tuple[list[str], list[list[str]]]:
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        rows = csv.reader(file, skipinitialspace=True)
+        header = [name.strip() for name in next(rows, [])]
+        if not header or header[0] != "StringID":
+            raise ValueError(f"String pool header must start with StringID: {path}")
+        return header, [row for row in rows if row and row[0].strip()]
+
+
+def sync_string_pool(source: Path, destination: Path, product_dirs: tuple[Path, ...]) -> None:
+    additions = [directory / STRING_POOL_APPEND for directory in product_dirs
+                 if (directory / STRING_POOL_APPEND).is_file()]
+    if not additions:
+        copy_file(source, destination)
+        return
+
+    header, rows = read_string_pool(source)
+    ids = {row[0].strip() for row in rows}
+    for addition in additions:
+        next_header, next_rows = read_string_pool(addition)
+        if next_header != header:
+            raise ValueError(f"String pool columns must match {source}: {addition}")
+        for row in next_rows:
+            string_id = row[0].strip()
+            if string_id in ids:
+                raise ValueError(f"Appended string ID already exists: {string_id} ({addition})")
+            ids.add(string_id)
+        rows.extend(next_rows)
+
+    with destination.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
 
 
 def remove_file_if_exists(path: Path) -> bool:
@@ -116,7 +149,9 @@ def file_resource_id(file_path: Path, fallback_prefix: str) -> str:
 
 def generate_ui_res_json(images_dir: Path, audio_dir: Path, output_file: Path) -> None:
     images: dict[str, dict[str, str]] = {}
-    for image_file in sorted((item for item in images_dir.iterdir() if item.is_file()), key=lambda p: p.name):
+    for image_file in sorted(images_dir.iterdir(), key=lambda p: p.name):
+        if not image_file.is_file() or image_file.name == ".gitkeep":
+            continue
         resource_id = file_resource_id(image_file, "img")
         if resource_id in images:
             raise RuntimeError(f"duplicate image resource id: {resource_id}")
@@ -125,7 +160,9 @@ def generate_ui_res_json(images_dir: Path, audio_dir: Path, output_file: Path) -
         }
 
     audio: dict[str, dict[str, str]] = {}
-    for audio_file in sorted((item for item in audio_dir.iterdir() if item.is_file()), key=lambda p: p.name):
+    for audio_file in sorted(audio_dir.iterdir(), key=lambda p: p.name):
+        if not audio_file.is_file() or audio_file.name == ".gitkeep":
+            continue
         resource_id = file_resource_id(audio_file, "audio")
         if resource_id in audio:
             raise RuntimeError(f"duplicate audio resource id: {resource_id}")
@@ -139,101 +176,85 @@ def generate_ui_res_json(images_dir: Path, audio_dir: Path, output_file: Path) -
     )
 
 
+def clear_resource_tree(repo_root: Path, relative: Path) -> None:
+    dst_tree = repo_root / relative
+    print_info(f"clearing product tree: {dst_tree}")
+    preserve = {".gitkeep"} if relative in (IMAGES_DIR, AUDIO_DIR) else None
+    clear_directory_contents(dst_tree, preserve_names=preserve)
+
+
 def clean_product_overlay(repo_root: Path) -> None:
+    for tree in PRODUCT_TREE_OVERLAYS:
+        clear_resource_tree(repo_root, tree)
+
     overlay_files = {dst for _, dst in PRODUCT_FILE_OVERLAYS}
     overlay_files.add(UI_RES_JSON)
-
-    images_dst = repo_root / "lfsc" / "system" / "images"
-    print_info(f"clearing jyt_c images: {images_dst}")
-    clear_directory_contents(images_dst, preserve_names={".gitkeep"})
-
-    audio_dst = repo_root / "lfsc" / "system" / "audio"
-    print_info(f"clearing jyt_c audio: {audio_dst}")
-    clear_directory_contents(audio_dst, preserve_names={".gitkeep"})
-
-    for tree_rel in PRODUCT_TREE_SYNCS:
-        dst_tree = repo_root / tree_rel
-        print_info(f"clearing product tree: {dst_tree}")
-        clear_directory_contents(dst_tree)
-
     removed = 0
     for rel_path in overlay_files:
         if remove_file_if_exists(repo_root / rel_path):
             removed += 1
     print_success(
         f"product overlay cleaned: removed_files={removed}, "
-        f"trees_cleared={len(PRODUCT_TREE_SYNCS)}"
+        f"trees_cleared={len(PRODUCT_TREE_OVERLAYS)}"
     )
 
 
-def sync_product_trees(repo_root: Path, product_dir: Path) -> None:
-    for tree_rel in PRODUCT_TREE_SYNCS:
-        src_tree = product_dir / tree_rel
-        dst_tree = repo_root / tree_rel
-        if not src_tree.is_dir():
-            raise RuntimeError(f"product tree not found: {src_tree}")
-        print_info(f"clearing product tree: {dst_tree}")
-        clear_directory_contents(dst_tree)
-        print_info(f"copy tree: {src_tree} -> {dst_tree}")
-        tree_total, tree_copied = copy_tree(src_tree, dst_tree)
-        print_success(f"tree synced: {tree_rel.as_posix()} {tree_copied}/{tree_total}")
-
-
-def apply_product_overlay(repo_root: Path, product_name: str) -> None:
-    products_dir = repo_root / "products"
-    available = list_products(products_dir)
-
-    if not is_valid_product_name(product_name):
+def resolve_product_resource_dirs(products_dir: Path, product_name: str) -> tuple[Path, ...]:
+    if not PRODUCT_NAME_PATTERN.fullmatch(product_name):
         raise RuntimeError(
             f"invalid product name: {product_name}\n"
             f"allowed pattern: [A-Za-z0-9_-]+\n"
-            f"available: {', '.join(available) if available else '(none)'}"
+            f"available: {', '.join(list_products(products_dir)) or '(none)'}"
         )
 
     product_dir = products_dir / product_name
     if not product_dir.is_dir():
         raise RuntimeError(
             f"product not found: {product_dir}\n"
-            f"available: {', '.join(available) if available else '(none)'}"
+            f"available: {', '.join(list_products(products_dir)) or '(none)'}"
         )
 
+    manifest = product_dir / "product.json"
+    if not manifest.is_file():
+        return (product_dir,)
+    return tuple(path.parent for path in load_product_manifest(manifest).paths)
+
+
+def apply_product_overlay(repo_root: Path, product_name: str) -> None:
+    product_dirs = resolve_product_resource_dirs(repo_root / "products", product_name)
     print_info(f"repo_root: {repo_root}")
     print_info(f"product:   {product_name}")
-    print_info(f"source:    {product_dir}")
+    print_info("resource layers: " + " -> ".join(str(path) for path in product_dirs))
 
-    images_src = product_dir / "images"
-    images_dst = repo_root / "lfsc" / "system" / "images"
-    if not images_src.is_dir():
-        raise RuntimeError(f"product images not found: {images_src}")
-    print_info(f"clearing jyt_c images: {images_dst}")
-    clear_directory_contents(images_dst, preserve_names={".gitkeep"})
-    print_info(f"copy images from: {images_src} -> {images_dst}")
-    img_total, img_copied = copy_tree(images_src, images_dst)
-    print_success(f"jyt_c images copied: {img_copied}/{img_total}")
-
-    audio_src = product_dir / "audio"
-    audio_dst = repo_root / "lfsc" / "system" / "audio"
-    if not audio_src.is_dir():
-        raise RuntimeError(f"product audio resources not found: {audio_src}")
-    print_info(f"clearing jyt_c audio: {audio_dst}")
-    clear_directory_contents(audio_dst, preserve_names={".gitkeep"})
-    print_info(f"copy audio from: {audio_src} -> {audio_dst}")
-    audio_total, audio_copied = copy_tree(audio_src, audio_dst)
-    print_success(f"jyt_c audio copied: {audio_copied}/{audio_total}")
+    for relative in PRODUCT_TREE_OVERLAYS:
+        sources = [path / relative.name for path in product_dirs if (path / relative.name).is_dir()]
+        if not sources:
+            raise RuntimeError(f"product resource tree not found: {relative.name} ({product_name})")
+        clear_resource_tree(repo_root, relative)
+        for source in sources:
+            print_info(f"copy tree: {source} -> {repo_root / relative}")
+            copy_tree(source, repo_root / relative)
 
     ui_res_json = repo_root / UI_RES_JSON
     print_info(f"generate resource json: {ui_res_json}")
-    generate_ui_res_json(images_src, audio_src, ui_res_json)
+    generate_ui_res_json(repo_root / IMAGES_DIR, repo_root / AUDIO_DIR, ui_res_json)
     print_success(f"generated: {UI_RES_JSON.as_posix()}")
 
     for src_rel, dst_rel in PRODUCT_FILE_OVERLAYS:
-        src = product_dir / src_rel
+        for index in range(len(product_dirs) - 1, -1, -1):
+            src = product_dirs[index] / src_rel
+            if src.is_file():
+                break
+        else:
+            raise RuntimeError(f"product file not found: {src_rel} ({product_name})")
         dst = repo_root / dst_rel
         print_info(f"copy file: {src} -> {dst}")
-        copy_file(src, dst)
+        if src_rel == STRING_POOL:
+            sync_string_pool(src, dst, product_dirs[index:])
+        else:
+            copy_file(src, dst)
         print_success(f"overlaid: {dst_rel.as_posix()}")
 
-    sync_product_trees(repo_root, product_dir)
 
 def main() -> int:
     parser = argparse.ArgumentParser()

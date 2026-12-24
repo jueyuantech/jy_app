@@ -186,7 +186,7 @@ System 使用 `id=0`，并按 `payload.biz` 二级路由。
 
 | cmd | 请求 `data` | 成功 ACK `data` |
 | --- | --- | --- |
-| `getAll` | `{}` | `{ "manufacturer": string, "model": string, "edition": string, "sn": string, "ssn": string, "btMac": string, "btName": string, "bleMac": string, "bleName": string, "fwVer": string, "fontMd5": string, "bthVer": string, "protocolVer": string }` |
+| `getAll` | `{}` | `{ "manufacturer": string, "model": string, "edition": string, "sn": string, "ssn": string, "btMac": string, "btName": string, "bleMac": string, "bleName": string, "fwVer": string, "fontMd5": string, "fontType": string, "fontBaseSize": uint, "bthVer": string, "protocolVer": string }` |
 | `getManufacturer` | `{}` | `{ "manufacturer": string }` |
 | `getModel` | `{}` | `{ "model": string }` |
 | `getEdition` | `{}` | `{ "edition": string }` |
@@ -196,9 +196,15 @@ System 使用 `id=0`，并按 `payload.biz` 二级路由。
 | `getBleMac` | `{}` | `{ "bleMac": string }` |
 | `getBleName` | `{}` | `{ "bleName": string }` |
 | `getFwVer` | `{}` | `{ "fwVer": string }` |
-| `getFontMd5` | `{}` | `{ "fontMd5": string }`；32 位小写十六进制字符串，对应当前 ROMFS 中的 `font.ttf` |
+| `getFontMd5` | `{}` | `{ "fontMd5": string }`；32 位小写十六进制字符串，对应系统字库的源 TTF（点阵产品为转换前 TTF） |
 | `getBthVer` | `{}` | `{ "bthVer": string }` |
 | `getProtocolVer` | `{}` | `{ "protocolVer": string }` |
+
+`fontType` 为 `"ttf"` 或 `"bitmap"`；`fontBaseSize` 在点阵产品中为生成基准字号，在 TTF 产品中为 0。`fontMd5` 始终计算源 TTF 内容，不计算转换后的 `font.bin`。Host 必须先校验源字体摘要，再按类型选择度量算法。
+
+点阵字宽：`baseAdvance = (hmtxAdvance * fontBaseSize + unitsPerEm / 2) / unitsPerEm`，`advance = (baseAdvance * textSizePx + fontBaseSize / 2) / fontBaseSize`，两步均用整数除法。行高使用 `hhea.ascent - hhea.descent + hhea.lineGap` 以同一公式缩放。生成器的 FreeType 仅负责字形位图，字宽不再取 `getlength()`。
+
+此字段组合定义新的点阵度量规则；旧固件缺少 `fontType` 时，Host 不能推断其点阵度量。字库 MD5 不一致时也不能宣称排版一致。
 
 ### 5.2 SystemConfig
 
@@ -824,7 +830,7 @@ map(1) {
 
 ### 6.4 Translate
 
-所有 Speech 入口的 `setLanguageHint` 均支持 `mode=0` 单语言提示和 `mode=1` 双语言提示，并复用同一套 Speech 页面实现。配置 `reportdoubleclick=true` 时，双击通过 `SystemInd.onTouchEvent` 上报 `event=2`，眼镜端不执行退出；需要确认时，可由手机通过现有 `TapMsgbox.showTapMsgbox` 协议显示提示框。配置 `reportdoubleclick=false` 时由眼镜端处理双击，`exitdoubleclick=true` 显示本地退出确认框，`exitdoubleclick=false` 直接退出。
+所有 Speech 入口的 `setLanguageHint` 均支持 `mode=0` 单语言提示和 `mode=1` 双语言提示，并复用同一套 Speech 页面实现。配置 `reportdoubleclick=true` 时，双击通过 `SystemInd.onTouchEvent` 上报 `event=2`，眼镜端不执行退出。配置 `reportdoubleclick=false` 时由眼镜端处理双击，`exitdoubleclick=true` 显示本地退出确认框，`exitdoubleclick=false` 直接退出。
 
 | cmd | 请求 `data` | 成功 ACK `data` |
 | --- | --- | --- |
@@ -860,14 +866,14 @@ map(3) {
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `menuId` | `uint32` | 是 | 手机侧定义的菜单实例或版本 ID |
-| `selectedItemId` | `uint32` | 是 | 当前高亮项 ID，必须匹配 `items[].id` |
-| `items` | `array` | 是 | 至少包含 1 项，ID 不可重复；实际数量受单包大小和设备内存限制 |
+| `selectedItemId` | `uint32` | 是 | 非空菜单的当前高亮项 ID，必须匹配 `items[].id`；空菜单时忽略 |
+| `items` | `array` | 是 | 非空时 ID 不可重复；空数组表示关闭菜单 |
 | `items[].id` | `uint32` | 是 | 手机侧定义的选项 ID |
 | `items[].label` | `string` | 是 | 眼镜端直接显示的非空选项文案，最长 63 个 UTF-8 字节 |
 
 菜单显示期间，眼镜端不自行更改高亮项，也不发送专用的菜单选择消息。左滑、右滑、单击继续通过现有 `SystemInd.onTouchEvent` 上报，分别为 `event=6`、`event=7`、`event=1`；手机根据事件决定上一项、下一项或确认，并可重新下发 `setFunctionMenu` 刷新高亮项。
 
-Roller 复用“上一项、当前项、下一项”3 个显示槽位循环展示。收到任意其他 Speech 命令时会隐藏该菜单；收到 `SystemControl.setProgressVisible` 且 `visible=1` 时也会隐藏。后续由手机下发对应 Speech 协议更新页面。
+Roller 复用“上一项、当前项、下一项”3 个显示槽位循环展示。收到其他 Speech 命令时会隐藏该菜单。`setState` 会先校验参数，再隐藏菜单。收到 `SystemControl.setProgressVisible` 且 `visible=1` 时也会隐藏菜单。后续由手机下发对应 Speech 协议更新页面。
 
 ### 6.5 AI
 
@@ -907,7 +913,7 @@ Prompter 使用 `id=5`，按 `cmd` 路由。配置 `reportdoubleclick=true` 时�
 | `setTick` | `{ "tick": uint32 }` | `{}` |
 | `setState` | `{ "state": uint32 }`，`0` 暂停，`1` 运行 | `{}` |
 
-Prompter 支持可选的 `seekTo.duration`，单位毫秒。省略或传 `0` 时不播放滚动动画，直接跳转到目标文本位置；传入大于 `0` 的值时，相邻且可连续拼接的文本窗口按指定时长滚动，无法连续拼接时仍直接跳转。
+Prompter 实现支持可选的 `seekTo.duration`，单位毫秒。省略或传 `0` 时不播放滚动动画，直接跳转到目标文本位置；传入大于 `0` 的值时，相邻且可连续拼接的文本窗口按指定时长滚动，无法连续拼接时仍直接跳转。紧凑实现不使用该可选字段。
 
 `setFileListMenu`：
 

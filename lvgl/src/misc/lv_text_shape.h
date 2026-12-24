@@ -24,10 +24,6 @@ extern "C" {
 /**
  * 单个整形后字形的位置和映射信息。
  */
-#ifdef JY_APP_SHAPE_ON_AP
-#include "rpmsgshape.h"
-typedef struct rpmsgshape_glyph_s lv_text_shape_glyph_t;
-#else
 typedef struct {
     uint32_t glyph_id;  /**< 字体内部的字形 ID */
     uint32_t cluster;   /**< 原始文本中的字节簇起点 */
@@ -35,7 +31,6 @@ typedef struct {
     int32_t offset_x;   /**< 字形绘制的水平偏移 */
     int32_t offset_y;   /**< 字形绘制的垂直偏移 */
 } lv_text_shape_glyph_t;
-#endif
 
 /**
  * 一段文本整形后的字形序列和总宽度。
@@ -43,8 +38,32 @@ typedef struct {
 typedef struct {
     lv_text_shape_glyph_t * glyphs; /**< 整形后的字形数组，由调用方通过 destroy 释放 */
     uint32_t glyph_count;           /**< 字形数量 */
+#if LV_USE_HARFBUZZ_SHAPER
+    const lv_font_t * acquired_font; /**< Released when this run is destroyed. */
+#endif
     int32_t width;                  /**< 整段文本的水平宽度 */
 } lv_text_shape_run_t;
+
+#if LV_USE_HARFBUZZ_SHAPER
+/** Custom fonts supply both glyph callbacks. The remaining operations are optional. */
+typedef struct lv_font_shaping_t {
+    /** Return an owned HarfBuzz font reference at the current size. */
+    struct hb_font_t * (*reference_font)(const lv_font_t * font);
+    bool (*get_glyph_dsc)(const lv_font_t * font, lv_font_glyph_dsc_t * out,
+                          uint32_t glyph_id, int32_t advance_override);
+    /** Paired hooks for fonts that hold resources across measurement and drawing. */
+    bool (*acquire)(const lv_font_t * font);
+    void (*release)(const lv_font_t * font);
+    /** A cache hit transfers ownership of the copied glyphs to the caller. */
+    bool (*cache_get)(const lv_font_t * font, const char * text, uint32_t length,
+                      lv_base_dir_t dir, lv_text_shape_run_t * out);
+    void (*cache_put)(const lv_font_t * font, const char * text, uint32_t length,
+                      lv_base_dir_t dir, const lv_text_shape_run_t * run);
+    /** Per-script run limits. Zero leaves the corresponding limit unrestricted. */
+    uint32_t max_bytes;
+    uint32_t max_glyphs;
+} lv_font_shaping_t;
+#endif
 
 /**********************
  * GLOBAL PROTOTYPES
@@ -85,6 +104,10 @@ bool lv_text_shape_run(const lv_font_t * font, const char * text, uint32_t byte_
  * @return 支持返回 true
  */
 bool lv_text_shape_font_available(const lv_font_t * font);
+
+#if LV_USE_HARFBUZZ_SHAPER
+bool lv_text_shape_cluster_continues(uint32_t left, uint32_t right);
+#endif
 
 /**
  * 按 glyph id 获取字形描述。

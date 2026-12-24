@@ -18,9 +18,11 @@
 #include "system/popups/notify_list/notify_list.h"
 #include "system/system.h"
 #include "system/system_notification.h"
+#include "floatair_fs.h"
 #include <lvgl.h>
 
 #include <stdbool.h>
+#include <ctype.h>
 #include <string.h>
 #include "ui_res.h"
 
@@ -122,7 +124,6 @@ bool system_notification_should_suppress_activity(mpack_node_t node, const msg_p
     return system_notification_should_queue_silently(&item, type == 0U);
 }
 
-
 const void* system_notification_entry_icon_source(
     const system_notification_entry_t* entry) {
     if (entry == NULL) {
@@ -145,7 +146,7 @@ const void* system_notification_entry_icon_source(
 }
 
 /**
- * @brief 解析手机下发的通知位图。
+ * @brief 解析手机通知位图。
  * @param[in] node 通知数据 map。
  * @param[out] entry 目标通知条目。
  * @return 无返回值；字段缺失或无效时保留 ROMFS 兜底图标。
@@ -173,7 +174,6 @@ static void system_notification_parse_bitmap(mpack_node_t node,
     entry->image_size = SYSTEM_NOTIFICATION_IMAGE_BUF_SIZE;
     entry->has_image = true;
 }
-
 
 /**
  * @brief 为未接来电通知补专用图标。
@@ -244,7 +244,6 @@ static void system_notification_set_display_text(system_notification_entry_t* en
 static uint8_t system_notification_priority(notify_mode_t mode) {
     return (mode == NOTIFY_MODE_CALL) ? 2U : 1U;
 }
-
 
 static void system_notification_enqueue(const notification_item_t* item) {
     if (!item) {
@@ -670,8 +669,7 @@ bool system_notification_add_entries_batch(
                           (unsigned)i);
             continue;
         }
-        should_queue_silently = system_notification_should_queue_silently(&item,
-                                                                          true);
+        should_queue_silently = system_notification_should_queue_silently(&item, true);
         floatair_dbg("notification batch enqueue id=%" PRIu32 " mode=%d duration=%" PRIu32,
                      item.entry.id,
                      (int)item.entry.mode,
@@ -744,7 +742,6 @@ bool system_notification_update_entry(const system_notification_entry_t* entry) 
         floatair_err("notification prepare entry failed");
         return false;
     }
-
 
     floatair_info("notification update id=%" PRIu32 " mode=%d duration=%" PRIu32,
                   item.entry.id,
@@ -874,7 +871,6 @@ bool system_notification_remove_id(uint32_t id) {
         }
         i++;
     }
-
 
     if (system_get_sys_state() == LCD_OFF) {
         if (s_active_notification.entry.id == id) {
@@ -1223,7 +1219,6 @@ static bool system_notification_update(mpack_node_t node, msg_pack_t* msg) {
 
     return app_mpack_send_ack(msg, Dp_ErrNone);
 }
-
 
 static bool system_notification_remove(mpack_node_t node, msg_pack_t* msg) {
     uint32_t id = 0;

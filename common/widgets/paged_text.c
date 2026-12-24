@@ -10,7 +10,7 @@
 
 #include <string.h>
 
-#include "lvgl/src/misc/lv_text_private.h"
+#include "lvgl/src/widgets/label/lv_label_private.h"
 
 /**
  * @brief 分页文本组件内部数据结构。
@@ -772,6 +772,7 @@ void paged_text_set_visible_text(paged_text_t* paged_text, const char* text) {
     paged_text_clear_offsets(paged_text);
     (void)paged_text_append_page(paged_text, 0, paged_text->source_text_len);
     label_obj = label_get_obj(paged_text->label);
+    lv_label_enable_line_cache(label_obj);
     label_set_text(paged_text->label, paged_text->source_text);
     lv_obj_set_y(label_obj, (lv_coord_t)paged_text->text_inset);
 }
@@ -823,14 +824,19 @@ static void paged_text_get_offset_pair_y(lv_obj_t* label_obj,
     line_step = lv_font_get_line_height(font) +
                 lv_obj_get_style_text_line_space(label_obj, LV_PART_MAIN);
 
+    const lv_text_line_cache_t* cache = lv_label_get_line_cache(label_obj, font, max_width, letter_space);
+    /* Some label configurations transform the text before storing it. Offsets refer to the original. */
+    if (cache && strcmp(text, lv_label_get_text(label_obj)) != 0) cache = NULL;
+    uint32_t line_index = 0;
     while ((!first_found || !second_found) && text[line_start] != '\0') {
-        uint32_t next_line = line_start +
-                             lv_text_get_next_line(text + line_start,
-                                                   font,
-                                                   letter_space,
-                                                   max_width,
-                                                   NULL,
-                                                   LV_TEXT_FLAG_NONE);
+        uint32_t next_line;
+        if (cache && line_index < cache->count) {
+            next_line = cache->ends[line_index];
+        } else {
+            next_line = line_start + lv_text_get_next_line(text + line_start, font, letter_space,
+                                                           max_width, NULL, LV_TEXT_FLAG_NONE);
+        }
+        line_index++;
         bool is_last_line = text[next_line] == '\0';
 
         if (!first_found && (first_offset < next_line || is_last_line)) {
@@ -978,6 +984,7 @@ void paged_text_set_visible_text_animated(paged_text_t* paged_text,
     label_obj = label_get_obj(paged_text->label);
     paged_text_refresh_geometry(paged_text);
     lv_obj_set_height(label_obj, LV_SIZE_CONTENT);
+    lv_label_enable_line_cache(label_obj);
     label_set_text(paged_text->label, paged_text->source_text);
     paged_text_get_offset_pair_y(label_obj,
                                  paged_text->source_text,

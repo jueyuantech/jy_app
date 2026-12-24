@@ -27,6 +27,10 @@ function(jy_app_configure_arm_target target_name)
     target_compile_options(${target_name} PRIVATE ${PLATFORM_COMPILE_OPTIONS})
     target_link_options(${target_name} PRIVATE ${PLATFORM_LINK_OPTIONS})
 
+    set(_shape_linker_script "${PROJECT_ROOT}/cmake/harfbuzz-arm.ld")
+    target_link_options(${target_name} PRIVATE -Wl,--force-group-allocation "-Wl,-T,${_shape_linker_script}")
+    set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${_shape_linker_script}")
+
     if(NOT IS_DIRECTORY "${JY_APP_LEFT_ROMFS_DIR}")
         message(FATAL_ERROR "Left ROMFS source directory not found: ${JY_APP_LEFT_ROMFS_DIR}")
     endif()
@@ -46,6 +50,8 @@ function(jy_app_configure_arm_target target_name)
     # Regenerate filesystem images when the packer, fonts, hash generator, or KWS resources change.
     set(_font_link_depends
         "${PROJECT_ROOT}/scripts/fs_img.py"
+        "${PROJECT_ROOT}/scripts/product_manifest.py"
+        ${PRODUCT_MANIFEST_INPUTS}
         "${_left_kws_firmware}"
         "${_left_kws_model}"
         "${JY_APP_SYSTEM_FONT}"
@@ -66,7 +72,6 @@ function(jy_app_configure_arm_target target_name)
                     --size "${JY_APP_BITMAP_FONT_SIZE}"
                     --bpp "${JY_APP_BITMAP_BPP}"
         )
-        set(_font_md5_args --font "${_font_staging_file}")
     else()
         set(_font_staging_file "${_staging_font_dir}/font.ttf")
         set(_font_prepare_cmds
@@ -74,8 +79,9 @@ function(jy_app_configure_arm_target target_name)
                     "${JY_APP_SYSTEM_FONT}"
                     "${_font_staging_file}"
         )
-        set(_font_md5_args --font "${_font_staging_file}")
     endif()
+    set(_font_md5_args --font "${JY_APP_SYSTEM_FONT}"
+                       --output "${_staging_font_dir}/font.md5")
 
     add_custom_command(TARGET ${target_name} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E remove_directory "${CMAKE_CURRENT_BINARY_DIR}/romfs_staging"
@@ -125,7 +131,6 @@ function(jy_app_configure_simulator_target target_name)
                     --size "${JY_APP_BITMAP_FONT_SIZE}"
                     --bpp "${JY_APP_BITMAP_BPP}"
         )
-        set(_sim_font_md5_args --font "${_sim_font_file}")
     else()
         set(_sim_font_file "${_sim_font_dir}/font.ttf")
         set(_sim_font_prepare_cmds
@@ -133,8 +138,9 @@ function(jy_app_configure_simulator_target target_name)
                     "${JY_APP_SYSTEM_FONT}"
                     "${_sim_font_file}"
         )
-        set(_sim_font_md5_args --font "${_sim_font_file}")
     endif()
+    set(_sim_font_md5_args --font "${JY_APP_SYSTEM_FONT}"
+                           --output "${_sim_font_dir}/font.md5")
 
     target_compile_options(${target_name} PRIVATE ${PLATFORM_COMPILE_OPTIONS})
     target_link_options(${target_name} PRIVATE ${PLATFORM_LINK_OPTIONS})

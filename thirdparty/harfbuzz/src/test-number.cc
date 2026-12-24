@@ -220,5 +220,11 @@ main (int argc, char **argv)
     hb_always_assert (end - pp == 0);
   }
 
+  hb_variation_t variation;
+  hb_always_assert (hb_variation_from_string ("wght=432.5", -1, &variation));
+  hb_always_assert (variation.value == 432.5f);
+  hb_always_assert (!hb_variation_from_string ("wght=1e39", -1, &variation));
+  hb_always_assert (!hb_variation_from_string ("wght=-1e39", -1, &variation));
+
   return 0;
 }

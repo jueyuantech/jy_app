@@ -122,7 +122,7 @@ public:
   static unsigned
   color_alpha (hb_color_t color, float alpha)
   {
-    return roundf (hb_color_get_alpha (color) * alpha);
+    return hb_round_to_int<unsigned> (hb_color_get_alpha (color) * alpha);
   }
 
   hb_color_t get_color (unsigned int color_index, float alpha, hb_bool_t *is_foreground)
@@ -1608,10 +1608,10 @@ struct ClipBoxFormat2 : Variable<ClipBoxFormat1>
     value.get_clip_box(clip_box, instancer);
     if (instancer)
     {
-      clip_box.xMin += roundf (instancer (varIdxBase, 0));
-      clip_box.yMin += roundf (instancer (varIdxBase, 1));
-      clip_box.xMax += roundf (instancer (varIdxBase, 2));
-      clip_box.yMax += roundf (instancer (varIdxBase, 3));
+      clip_box.xMin = hb_float_to_int<int> (clip_box.xMin + roundf (instancer (varIdxBase, 0)));
+      clip_box.yMin = hb_float_to_int<int> (clip_box.yMin + roundf (instancer (varIdxBase, 1)));
+      clip_box.xMax = hb_float_to_int<int> (clip_box.xMax + roundf (instancer (varIdxBase, 2)));
+      clip_box.yMax = hb_float_to_int<int> (clip_box.yMax + roundf (instancer (varIdxBase, 3)));
     }
   }
 

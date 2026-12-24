@@ -150,17 +150,17 @@ struct Glyph
 
     uint32_t hash = hb_hash (new_gid);
 
-    signed hori_aw = roundf (rightSideX - leftSideX);
+    signed hori_aw = hb_round_to_int<int> (rightSideX - leftSideX);
     if (hori_aw < 0) hori_aw = 0;
-    int lsb = roundf (xMin - leftSideX);
+    int lsb = hb_round_to_int<int> (xMin - leftSideX);
     plan->hmtx_map.set_with_hash (new_gid, hash, hb_pair ((unsigned) hori_aw, lsb));
     //flag value should be computed using non-empty glyphs
     if (type != EMPTY && lsb != xMin)
       plan->head_maxp_info.allXMinIsLsb = false;
 
-    signed vert_aw = roundf (topSideY - bottomSideY);
+    signed vert_aw = hb_round_to_int<int> (topSideY - bottomSideY);
     if (vert_aw < 0) vert_aw = 0;
-    int tsb = roundf (topSideY - yMax);
+    int tsb = hb_round_to_int<int> (topSideY - yMax);
     plan->vmtx_map.set_with_hash (new_gid, hash, hb_pair ((unsigned) vert_aw, tsb));
   }
 
@@ -197,10 +197,10 @@ struct Glyph
 
     // These are destined for storage in a 16 bit field to clamp the values to
     // fit into a 16 bit signed integer.
-    int rounded_xMin = hb_clamp (roundf (xMin), -32768.0f, 32767.0f);
-    int rounded_xMax = hb_clamp (roundf (xMax), -32768.0f, 32767.0f);
-    int rounded_yMin = hb_clamp (roundf (yMin), -32768.0f, 32767.0f);
-    int rounded_yMax = hb_clamp (roundf (yMax), -32768.0f, 32767.0f);
+    int rounded_xMin = hb_round_to_int<int16_t> (xMin);
+    int rounded_xMax = hb_round_to_int<int16_t> (xMax);
+    int rounded_yMin = hb_round_to_int<int16_t> (yMin);
+    int rounded_yMax = hb_round_to_int<int16_t> (yMax);
 
     update_mtx (plan, rounded_xMin, rounded_xMax, rounded_yMin, rounded_yMax, all_points);
 

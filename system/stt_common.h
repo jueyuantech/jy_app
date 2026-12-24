@@ -73,6 +73,8 @@ typedef struct {
     uint8_t msgType;    ///< message type
     uint8_t actionType; ///< action type
     uint8_t isFinal;    ///< whether final result
+    uint8_t sourceTextDirection; ///< Text direction captured for this record
+    uint8_t targetTextDirection; ///< Translation direction captured for this record
 } stt_info_t;
 
 /**
@@ -321,6 +323,8 @@ const char* stt_buffer_get_transcribe_by_index(size_t index);
  * @return area
  */
 uint32_t stt_buffer_get_area_by_index(size_t index);
+
+uint8_t stt_buffer_get_text_direction_by_index(size_t index, bool is_source);
 /**
  * @brief Get is final by index
  * @param[in] index index

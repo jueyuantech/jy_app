@@ -25,7 +25,7 @@ static bool system_deviceinfo_getall(mpack_node_t node, msg_pack_t* msg) {
     msg_pack_writer_t* writer = app_mpack_create_writer(msg, MSG_TYPE_ACK);
     floatair_assert(writer, "writer err");
 
-    mpack_start_map(&writer->writer, 13);
+    mpack_start_map(&writer->writer, 15);
 
     mpack_write_cstr(&writer->writer, "manufacturer");
     mpack_write_cstr(&writer->writer, system_get_manufacture());
@@ -59,6 +59,12 @@ static bool system_deviceinfo_getall(mpack_node_t node, msg_pack_t* msg) {
 
     mpack_write_cstr(&writer->writer, "fontMd5");
     mpack_write_cstr(&writer->writer, system_get_font_md5());
+
+    mpack_write_cstr(&writer->writer, "fontType");
+    mpack_write_cstr(&writer->writer, system_get_font_type());
+
+    mpack_write_cstr(&writer->writer, "fontBaseSize");
+    mpack_write_u32(&writer->writer, system_get_font_base_size());
 
     mpack_write_cstr(&writer->writer, "bthVer");
     mpack_write_cstr(&writer->writer, system_get_bthver());
@@ -179,7 +185,7 @@ static bool system_deviceinfo_getfwver(mpack_node_t node, msg_pack_t* msg) {
 }
 
 /**
- * @brief 返回当前 ROMFS 系统字库的 MD5 摘要。
+ * @brief 返回系统字库源 TTF 的 MD5 摘要。
  * @param[in] node 请求数据节点，本命令不读取其内容。
  * @param[in,out] msg 消息上下文。
  * @return `true` 表示 ACK 发送成功，`false` 表示发送失败。

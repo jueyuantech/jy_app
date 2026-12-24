@@ -100,8 +100,8 @@ struct AxisValueMap
     float from_coord = coords[0].to_float ();
     float to_coord = coords[1].to_float ();
 
-    from_coord = renormalizeValue ((double) from_coord, unmapped_range, triple_distances);
-    to_coord = renormalizeValue ((double) to_coord, axis_range, triple_distances);
+    from_coord = static_cast<float> (renormalizeValue ((double) from_coord, unmapped_range, triple_distances));
+    to_coord = static_cast<float> (renormalizeValue ((double) to_coord, axis_range, triple_distances));
 
     coords[0].set_float (from_coord);
     coords[1].set_float (to_coord);
@@ -247,9 +247,9 @@ struct SegmentMaps : Array16Of<AxisValueMap>
   // TODO Kill this.
   Triple unmap_axis_range (const Triple& axis_range) const
   {
-    float unmapped_min = unmap_float (axis_range.minimum);
-    float unmapped_middle = unmap_float (axis_range.middle);
-    float unmapped_max = unmap_float (axis_range.maximum);
+    float unmapped_min = unmap_float (static_cast<float> (axis_range.minimum));
+    float unmapped_middle = unmap_float (static_cast<float> (axis_range.middle));
+    float unmapped_max = unmap_float (static_cast<float> (axis_range.maximum));
 
     return Triple{(double) unmapped_min, (double) unmapped_middle, (double) unmapped_max};
   }
@@ -370,7 +370,7 @@ struct avar
     const SegmentMaps *map = &firstAxisSegmentMaps;
     for (unsigned int i = 0; i < count; i++)
     {
-      coords[i] = roundf (map->map_float (coords[i] / 65536.f) * 65536.f);
+      coords[i] = hb_round_to_int<int> (map->map_float (coords[i] / 65536.f) * 65536.f);
       map = &StructAfter<SegmentMaps> (*map);
     }
 
@@ -391,7 +391,7 @@ struct avar
     hb_vector_t<int> coords_2_14;
     coords_2_14.resize (coords_length);
     for (unsigned i = 0; i < coords_length; i++)
-      coords_2_14[i] = roundf (coords[i] / 4.f); // 16.16 -> 2.14
+      coords_2_14[i] = hb_round_to_int<int> (coords[i] / 4.f); // 16.16 -> 2.14
 
     hb_vector_t<int> out;
     out.alloc (coords_length);
@@ -425,7 +425,7 @@ struct avar
     const SegmentMaps *map = &firstAxisSegmentMaps;
     for (unsigned int i = 0; i < count; i++)
     {
-      int v = roundf (map->map_float (coords[i]) * 16384.f);
+      int v = hb_round_to_int<int> (map->map_float (coords[i]) * 16384.f);
       coords_2_14[i] = v;
       coords[i] = v / 16384.f;
       map = &StructAfter<SegmentMaps> (*map);
@@ -450,7 +450,7 @@ struct avar
       int v = coords_2_14[i];
       uint32_t varidx = varidx_map.map (i);
       float delta = var_store.get_delta (varidx, coords_2_14.arrayZ, coords_2_14.length, var_store_cache);
-      v += roundf (delta);
+      v = hb_float_to_int<int> (v + roundf (delta));
       v = hb_clamp (v, -(1<<16), +(1<<16));
       coords[i] = v / 16384.f;
     }

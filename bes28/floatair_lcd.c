@@ -1,6 +1,7 @@
 #include "floatair_dbg.h"
 #include "app_lcd.h"
 #include "elf_common.h"
+#include "floatair_osal.h"
 #include <nuttx/lcd/lcd_dev.h>
 #include <lvgl.h>
 #include "lvgl/src/core/lv_refr_private.h"
@@ -9,8 +10,14 @@
 #include "system/system_runtime_ui.h"
 #include "system/system_timer.h"
 
+/* OS 侧导出符号：字库 metric/outline/bitmap 缓存全清（OS 仓 rpmsgttf_cache.c）。
+ * 与下方唤醒门控配套，见 ai_ref 24_唤醒首帧读文件时序窗口.md。 */
+extern void rpmsgttf_cache_invalidate_all(void);
+
 static lcd_state_t current_lcd_state = LCD_ON;
 static uint8_t current_lcd_brightness = UINT8_MAX; ///< 最近一次设置到 LCD 硬件的亮度。
+static lv_timer_t *s_wake_repaint_timer;
+static int s_wake_repaint_tries;
 
 bool floatair_lcd_state_is_valid(lcd_state_t state)
 {
@@ -68,6 +75,34 @@ bool floatair_lcd_is_off(void)
     return current_lcd_state == LCD_OFF;
 }
 
+/**
+ * @brief 唤醒重绘：清字体/图像缓存后全屏重绘并 flush 积压事件。
+ * 须在 osal_ensure_active() 成功后调用：此时 flash 已就绪，先清缓存
+ * 再重绘，避免唤醒窗口内读到的脏数据被缓存固化后继续复用。
+ */
+static void floatair_lcd_do_wake_repaint(void)
+{
+    rpmsgttf_cache_invalidate_all();
+    lv_image_cache_drop(NULL);
+    floatair_lcd_invalidate_full_display();
+    system_runtime_state_flush_pending_after_screen_on();
+    system_timer_flush_pending_after_screen_on();
+    app_message_flush_pending_after_screen_on();
+    system_ui_flush_pending_after_screen_on();
+}
+
+static void floatair_lcd_wake_repaint_retry_cb(lv_timer_t *timer)
+{
+    /* 50ms 重试；20 次（约 1s）上限后强制重绘：AP 恢复常态几百 ms 内
+     * 完成，极端情况也不能让屏幕一直黑着。 */
+    if (osal_ensure_active() || ++s_wake_repaint_tries >= 20) {
+        lv_timer_delete(timer);
+        s_wake_repaint_timer = NULL;
+        s_wake_repaint_tries = 0;
+        floatair_lcd_do_wake_repaint();
+    }
+}
+
 void floatair_lcd_set_state(lcd_state_t state)
 {
     if (!floatair_lcd_state_is_valid(state)) {
@@ -87,12 +122,24 @@ void floatair_lcd_set_state(lcd_state_t state)
         system_timer_os_sleep_delay_cancel();
         floatair_lcd_set_brightness(system_runtime_state_get_lcd_resume_brightness());
         system_update_time();
-        floatair_lcd_invalidate_full_display();
-        system_runtime_state_flush_pending_after_screen_on();
-        system_timer_flush_pending_after_screen_on();
-        app_message_flush_pending_after_screen_on();
-        system_ui_flush_pending_after_screen_on();
+        /* 唤醒门控：先确认唤醒/提频收敛再读文件重绘，避免首帧落入
+         * flash 控制器未就绪窗口（ai_ref 24）。确认失败不读文件，
+         * 交 50ms 定时器重试。 */
+        if (osal_ensure_active()) {
+            floatair_lcd_do_wake_repaint();
+        } else {
+            s_wake_repaint_tries = 0;
+            if (s_wake_repaint_timer != NULL) {
+                lv_timer_delete(s_wake_repaint_timer);
+            }
+            s_wake_repaint_timer =
+                lv_timer_create(floatair_lcd_wake_repaint_retry_cb, 50, NULL);
+        }
     } else {
+        if (s_wake_repaint_timer != NULL) {
+            lv_timer_delete(s_wake_repaint_timer);
+            s_wake_repaint_timer = NULL;
+        }
         system_ui_render_screen_off_frame();
         current_lcd_state = state;
         floatair_lcd_set_brightness(0);

@@ -43,6 +43,15 @@ struct A
 int
 main (int argc, char **argv)
 {
+  hb_always_assert (hb_float_to_int<int> (-1.75f) == -1);
+  hb_always_assert (hb_round_to_int<int> (-1.5f) == -1);
+  hb_always_assert (hb_round_to_int<int> (0.5f) == 1);
+  hb_always_assert (hb_float_to_int<int32_t> (2147483520.f) == 2147483520);
+  hb_always_assert (hb_float_to_int<int32_t> (2147483648.f) == INT32_MAX);
+  hb_always_assert (hb_float_to_int<int32_t> (-std::numeric_limits<float>::infinity ()) == INT32_MIN);
+  hb_always_assert (hb_float_to_int<unsigned> (-2.5f) == 0);
+  hb_always_assert (hb_float_to_int<int> (std::numeric_limits<double>::quiet_NaN ()) == 0);
+
   int i = 1;
   auto p = hb_pair (1, i);
 

@@ -31,6 +31,7 @@ static bool system_request_msg(LOCAL_MSG_ID msg_id, const uint8_t* data, uint32_
     return true;
 }
 
+
 /**
  * @brief 请求系统管理器返回最新设备状态。
  * @return `true` 表示请求已发出，`false` 表示请求失败。

@@ -54,8 +54,8 @@ struct MarkArray : Array16Of<MarkRecord>        /* Array of MarkRecords--in Cove
       goto overflow;
     }
     o.attach_type() = ATTACH_TYPE_MARK;
-    o.x_offset = roundf (base_x - mark_x);
-    o.y_offset = roundf (base_y - mark_y);
+    o.x_offset = hb_round_to_int<hb_position_t> (base_x - mark_x);
+    o.y_offset = hb_round_to_int<hb_position_t> (base_y - mark_y);
     buffer->scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
 
     if (HB_BUFFER_MESSAGE_MORE && c->buffer->messaging ())

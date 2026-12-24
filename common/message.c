@@ -17,9 +17,6 @@
 #include "common/app_framework/app_manager.h"
 #include "common/app_framework/app_router.h"
 #include "product_app.h"
-#if defined(APP_NAME_FACTORY)
-#include "factory/factory.h"
-#endif
 #include "common/widgets/toast.h"
 #include "common/widgets/status_bar.h"
 #include "system/system.h"
@@ -632,9 +629,6 @@ static const char* system_event_type_to_str(uint16_t event_type) {
         EVT_CASE(SET_JYT_REFRESH_UI_REQ)
         EVT_CASE(SET_JYT_ACC_TYPE_CHANGED)
         EVT_CASE(APP_SYSTEM_EVENT_JDB_ASSERT)
-#if defined(APP_NAME_FACTORY)
-        EVT_CASE(SET_FLA_AGING_TEST_CTRL)
-#endif
         default: return "UNKNOWN_SYSTEM_EVENT";
     }
 #undef EVT_CASE
@@ -754,12 +748,6 @@ static bool system_handle_attachment_changed_event(const JYT_ELF_MQ_MSG* msg) {
         s_attachment_state.type_by_side[SYSTEM_ATTACHMENT_SIDE_SLAVE] == JYT_ACC_SPEAKER,
         s_attachment_state.type_by_side[SYSTEM_ATTACHMENT_SIDE_MASTER] == JYT_ACC_SPEAKER);
     ret = system_report_attachment_type(attachment_type, attachment_side);
-#if defined(APP_NAME_FACTORY)
-    /* 老化时继续更新附件快照，但不允许眼镜盒事件打断扫描的亮灭屏节奏。 */
-    if (factory_aging_is_enabled()) {
-        return ret;
-    }
-#endif
     if (previous_glasses_case_count == 0u && s_attachment_state.glasses_case_count > 0u &&
         !floatair_lcd_is_off()) {
         system_set_sys_state(LCD_OFF);
@@ -811,7 +799,6 @@ typedef enum {
 #define ANCS_UNSUPPORTED_DATA_LEN 0u ///< ANCS 熔断记录不携带 data。
 #endif
 #define ANCS_UNSUPPORTED_NOTIFICATION_ID 0x414E4353u ///< “ANCS”系统提示通知 ID。
-#define ANCS_UNSUPPORTED_SOURCE_ID "system.ancs.unsupported" ///< 系统提示的稳定来源 ID。
 #define ANCS_UNSUPPORTED_MESSAGE_KEY "NOTIFY_ANCS_UNSUPPORTED" ///< ANCS 熔断后的国际化用户指引键。
 
 /**
@@ -1481,13 +1468,6 @@ bool app_system_msg_handle_payload(JYT_ELF_MQ_MSG* msg) {
         goto out;
     }
     floatair_dbg("handle type (%d)(%s)", event_type, system_event_type_to_str(event_type));
-#if defined(APP_NAME_FACTORY)
-    /* 模式开关必须先于 top App 拦截，保证灭屏期间也能退出老化。 */
-    if (event_type == SET_FLA_AGING_TEST_CTRL) {
-        ret = factory_aging_control(msg);
-        goto out;
-    }
-#endif
     /* 调试事件由系统层消费，避免被当前页面拦截。 */
     if (event_type == APP_SYSTEM_EVENT_JDB_ASSERT) {
         if (msg->payload_len != 1 || msg->payload[0] > 1) {
@@ -1603,13 +1583,6 @@ bool app_system_msg_handle_payload(JYT_ELF_MQ_MSG* msg) {
             }
             if (system_config_get_wear_detection_enabled()) {
                 app_sleep_timer_set_wear_removed(!is_wear_on);
-#if defined(APP_NAME_FACTORY)
-                /* 保留最新佩戴状态供退出后使用，老化期间由扫描定时器独占亮灭屏。 */
-                if (factory_aging_is_enabled()) {
-                    system_timer_sleep_deinit();
-                    break;
-                }
-#endif
                 if (is_wear_on) {
                     if (system_get_sys_state() == LCD_OFF) {
                         system_set_sys_state(LCD_ON);

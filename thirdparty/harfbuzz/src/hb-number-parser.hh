@@ -123,7 +123,7 @@ strtod_rl (const char *p, const char **end_ptr /* IN/OUT */)
 {
   double value = 0;
   double frac = 0;
-  double frac_count = 0;
+  unsigned frac_count = 0;
   unsigned exp = 0;
   bool neg = false, exp_neg = false, exp_overflow = false;
   const unsigned long long MAX_FRACT = 0xFFFFFFFFFFFFFull; /* 2^52-1 */

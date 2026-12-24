@@ -346,6 +346,7 @@ void floatair_load(void) {
 void floatair_unload(void) {
     floatair_info("-------enter app deinit");
     system_deinit();
+    system_font_deinit();
     app_msg_deinit();
     floatair_info("LVGL demo completed");
 }

@@ -201,7 +201,7 @@ struct TupleVariationHeader
         scalar *= (double) v / peak;
     }
     if (shared_tuple_scalar_cache)
-      shared_tuple_scalar_cache->set (get_index (), scalar);
+      shared_tuple_scalar_cache->set (get_index (), static_cast<float> (scalar));
     return scalar;
   }
 
@@ -433,7 +433,7 @@ struct tuple_delta_t
       else
         new_var.set_tent (axis_tag, t.second);
 
-      new_var *= t.first;
+      new_var *= static_cast<float> (t.first);
       out.push (std::move (new_var));
     }
   }
@@ -464,9 +464,9 @@ struct tuple_delta_t
       Triple *coords = nullptr;
       if (axis_tuples.has (axis_tag, &coords))
       {
-	float min_val = coords->minimum;
-	float val = coords->middle;
-	float max_val = coords->maximum;
+	float min_val = static_cast<float> (coords->minimum);
+	float val = static_cast<float> (coords->middle);
+	float max_val = static_cast<float> (coords->maximum);
 
 	compiled_peak_coords.arrayZ[j].set_float (val);
 
@@ -710,14 +710,16 @@ struct tuple_delta_t
         {
           i = next_index (i, start_point, end_point);
           if (i == next) break;
-          deltas_x.arrayZ[i] = infer_delta ((double) orig_points.arrayZ[i].x,
-                                            (double) orig_points.arrayZ[prev].x,
-                                            (double) orig_points.arrayZ[next].x,
-                                            (double) deltas_x.arrayZ[prev], (double) deltas_x.arrayZ[next]);
-          deltas_y.arrayZ[i] = infer_delta ((double) orig_points.arrayZ[i].y,
-                                            (double) orig_points.arrayZ[prev].y,
-                                            (double) orig_points.arrayZ[next].y,
-                                            (double) deltas_y.arrayZ[prev], (double) deltas_y.arrayZ[next]);
+          deltas_x.arrayZ[i] = static_cast<float> (
+              infer_delta ((double) orig_points.arrayZ[i].x,
+                           (double) orig_points.arrayZ[prev].x,
+                           (double) orig_points.arrayZ[next].x,
+                           (double) deltas_x.arrayZ[prev], (double) deltas_x.arrayZ[next]));
+          deltas_y.arrayZ[i] = static_cast<float> (
+              infer_delta ((double) orig_points.arrayZ[i].y,
+                           (double) orig_points.arrayZ[prev].y,
+                           (double) orig_points.arrayZ[next].y,
+                           (double) deltas_y.arrayZ[prev], (double) deltas_y.arrayZ[next]));
           inferred_idxes.add (i);
           if (--unref_count == 0) goto no_more_gaps;
         }
@@ -1923,7 +1925,7 @@ struct item_variations_t
 
         for (unsigned i = 0; i < num_rows; i++)
         {
-          int rounded_delta = roundf (tuple.deltas_x[i]);
+          int rounded_delta = hb_round_to_int<int> (tuple.deltas_x[i]);
           delta_rows[start_row + i][*col_idx] += rounded_delta;
           has_long |= rounded_delta < -65536 || rounded_delta > 65535;
         }

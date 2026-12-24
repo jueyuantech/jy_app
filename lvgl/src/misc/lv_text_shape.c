@@ -7,15 +7,9 @@
  *      INCLUDES
  *********************/
 #include "lv_text_shape.h"
-#ifdef JY_APP_SHAPE_ON_AP
-#include <stdlib.h>
-#endif
 
 #if LV_USE_TINY_TTF
 #include "../libs/tiny_ttf/lv_tiny_ttf.h"
-#endif
-#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
-#include "rpmsgttf_client.h"
 #endif
 #include "../stdlib/lv_mem.h"
 #include "../stdlib/lv_string.h"
@@ -28,7 +22,7 @@
 /**********************
  * GLOBAL PROTOTYPES
  **********************/
-#if LV_USE_HARFBUZZ_SHAPER && !defined(JY_APP_SHAPE_ON_AP)
+#if LV_USE_HARFBUZZ_SHAPER
 bool lv_text_shape_hb_run(const lv_font_t * font, const char * text, uint32_t byte_len,
                           lv_base_dir_t base_dir, lv_text_shape_run_t * run_out);
 #endif
@@ -128,11 +122,7 @@ static bool lv_text_shape_direction_run(const lv_font_t * font, const char * tex
             }
         }
         lv_text_shape_run_t part = {0};
-#ifdef JY_APP_SHAPE_ON_AP
-        bool ok = rpmsgttf_shape_run(font, text + start, cursor - start, dir, &part);
-#else
         bool ok = lv_text_shape_hb_run(font, text + start, cursor - start, dir, &part);
-#endif
         if(!ok) { lv_text_shape_run_destroy(&part); return false; }
         if(part.glyph_count > SIZE_MAX / sizeof(*out->glyphs) - out->glyph_count ||
            (int64_t)out->width + part.width > INT32_MAX ||
@@ -147,11 +137,7 @@ static bool lv_text_shape_direction_run(const lv_font_t * font, const char * tex
             continue;
         }
         size_t size = (out->glyph_count + part.glyph_count) * sizeof(*out->glyphs);
-#ifdef JY_APP_SHAPE_ON_AP
-        lv_text_shape_glyph_t * joined = realloc(out->glyphs, size);
-#else
         lv_text_shape_glyph_t * joined = lv_realloc(out->glyphs, size);
-#endif
         if(!joined) { lv_text_shape_run_destroy(&part); return false; }
         out->glyphs = joined;
         uint32_t at = dir == LV_BASE_DIR_RTL ? group_start : out->glyph_count;
@@ -216,6 +202,12 @@ bool lv_text_shape_run(const lv_font_t * font, const char * text, uint32_t byte_
     }
 
 #if LV_USE_HARFBUZZ_SHAPER
+    const lv_font_shaping_t * shaping = font->shaping;
+    if(shaping && shaping->acquire && !shaping->acquire(font)) return false;
+    if(shaping && shaping->cache_get && shaping->cache_get(font, text, byte_len, base_dir, run_out)) {
+        if(shaping->acquire) run_out->acquired_font = font;
+        return true;
+    }
     bool ok = false;
 #if LV_USE_BIDI
     lv_bidi_visual_runs_t runs;
@@ -230,6 +222,8 @@ bool lv_text_shape_run(const lv_font_t * font, const char * text, uint32_t byte_
 #else
     ok = lv_text_shape_direction_run(font, text, 0, byte_len, base_dir, run_out);
 #endif
+    if(ok && shaping && shaping->cache_put) shaping->cache_put(font, text, byte_len, base_dir, run_out);
+    if(shaping && shaping->acquire) run_out->acquired_font = font;
     if(!ok) {
         lv_text_shape_run_destroy(run_out);
     }
@@ -248,13 +242,9 @@ bool lv_text_shape_run(const lv_font_t * font, const char * text, uint32_t byte_
 bool lv_text_shape_font_available(const lv_font_t * font)
 {
 #if LV_USE_HARFBUZZ_SHAPER
+    if(font && font->shaping) return true;
 #if LV_USE_TINY_TTF
     if(lv_tiny_ttf_is_font(font)) {
-        return true;
-    }
-#endif
-#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
-    if(rpmsgttf_is_font(font)) {
         return true;
     }
 #endif
@@ -269,13 +259,9 @@ bool lv_text_shape_get_glyph_dsc_by_gid(const lv_font_t * font, lv_font_glyph_ds
                                         uint32_t glyph_id, int32_t advance_override)
 {
 #if LV_USE_HARFBUZZ_SHAPER
+    if(font && font->shaping) return font->shaping->get_glyph_dsc(font, dsc_out, glyph_id, advance_override);
 #if LV_USE_TINY_TTF
     if(lv_tiny_ttf_get_glyph_dsc_by_gid(font, dsc_out, glyph_id, advance_override)) {
-        return true;
-    }
-#endif
-#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
-    if(rpmsgttf_get_glyph_dsc_by_gid(font, dsc_out, glyph_id, advance_override)) {
         return true;
     }
 #endif
@@ -295,12 +281,11 @@ void lv_text_shape_run_destroy(lv_text_shape_run_t * run)
         return;
     }
 
-    if(run->glyphs) {
-#ifdef JY_APP_SHAPE_ON_AP
-        free(run->glyphs); /* OS 返回系统堆对象，和 LVGL 分配器无关。 */
-#else
-        lv_free(run->glyphs);
+#if LV_USE_HARFBUZZ_SHAPER
+    if(run->acquired_font) run->acquired_font->shaping->release(run->acquired_font);
 #endif
+    if(run->glyphs) {
+        lv_free(run->glyphs);
     }
 
     lv_memzero(run, sizeof(*run));

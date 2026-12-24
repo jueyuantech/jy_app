@@ -988,7 +988,9 @@ parse_variation_value (const char **pp, const char *end, hb_variation_t *variati
   double v;
   if (unlikely (!hb_parse_double (pp, end, &v))) return false;
 
-  variation->value = v;
+  constexpr double max_axis_value = static_cast<double> (FLT_MAX);
+  if (unlikely (!(v >= -max_axis_value && v <= max_axis_value))) return false;
+  variation->value = static_cast<float> (v);
   return true;
 }
 

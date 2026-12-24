@@ -16,6 +16,7 @@
 #include "app_lcd.h"
 #include "floatair_fs.h"
 #include "message.h"
+#include "app_def.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -540,7 +541,7 @@ static bool system_font_md5_char_valid(char value) {
 }
 
 /**
- * @brief 获取当前 ROMFS 系统字库的 MD5 摘要。
+ * @brief 获取系统字库源 TTF 的 MD5 摘要。
  * @return 成功时返回 32 位小写十六进制摘要，读取或校验失败时返回空字符串。
  */
 const char* system_get_font_md5(void) {
@@ -581,6 +582,22 @@ const char* system_get_font_md5(void) {
 
     font_md5[SYSTEM_FONT_MD5_HEX_LENGTH] = '\0';
     return font_md5;
+}
+
+const char* system_get_font_type(void) {
+#if PRODUCT_FONT_TYPE_BITMAP
+    return "bitmap";
+#else
+    return "ttf";
+#endif
+}
+
+uint32_t system_get_font_base_size(void) {
+#if PRODUCT_FONT_TYPE_BITMAP
+    return PRODUCT_BITMAP_FONT_SIZE;
+#else
+    return 0;
+#endif
 }
 
 /**

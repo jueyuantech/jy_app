@@ -256,7 +256,6 @@ static void status_timer_cb(lv_timer_t* timer) {
     lv_label_set_text(g_status_label, buf);
 }
 
-#if !defined(APP_NAME_FACTORY)
 /**
  * @brief 创建单眼业务可见区域调试红框。
  * @param[in] eye_index 眼区索引。
@@ -306,7 +305,6 @@ static void simulator_create_business_area_frames(void) {
     }
 }
 
-#endif
 
 static void display_delete_cb(lv_event_t* e) {
     lv_display_t* disp = lv_event_get_current_target(e);
@@ -426,9 +424,7 @@ int main(int argc, char** argv) {
     lv_obj_align(g_status_label, LV_ALIGN_TOP_RIGHT, -8, 8);
     floatair_info("Status label created");
 
-#if !defined(APP_NAME_FACTORY)
     simulator_create_business_area_frames();
-#endif
     floatair_info("Business area frames created");
 
     g_lcd_mask = lv_obj_create(lv_layer_top());

@@ -16,6 +16,9 @@
 #include "i18n.h"
 #include "system_def.h"
 
+/** 页面持有或释放字体位图与排版结果缓存。 */
+void app_font_cache_enable(bool enable);
+
 /** @brief 应用层允许配置的最小字体字号。 */
 #define APP_FONT_SIZE_MIN 14
 /** @brief 应用层允许配置的最大字体字号。 */

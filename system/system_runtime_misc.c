@@ -134,6 +134,10 @@ static bool system_runtime_misc_notify_list_msg_allowed(const msg_pack_t* msg) {
     return system_runtime_misc_system_control_allowed(msg, NULL, 0) ||
            (msg != NULL &&
             msg->id == APP_MSG_ID_SYSTEM &&
+            strcmp(msg->biz, "home") == 0 &&
+            strcmp(msg->cmd, "setNotificationSummary") == 0) ||
+           (msg != NULL &&
+            msg->id == APP_MSG_ID_SYSTEM &&
             strcmp(msg->biz, "TapMsgbox") == 0) ||
            (msg != NULL &&
             msg->id == APP_MSG_ID_SYSTEM &&

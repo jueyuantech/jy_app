@@ -16,9 +16,6 @@
 #include "home/home.h"
 #endif
 #include "product_app.h"
-#if defined(APP_NAME_FACTORY)
-#include "factory/factory.h"
-#endif
 #include "common/widgets/status_bar.h"
 #include "system/popups/notify/notify.h"
 #include "system/popups/assistant/assistant.h"
@@ -116,11 +113,6 @@ static bool app_router_should_block_by_bt_disconnect(const char* targetapp) {
     app_t* current_app = app_manager_current();
     const char* home_app = product_app_role_name(PRODUCT_APP_ROLE_HOME);
 
-#if defined(APP_NAME_FACTORY)
-    if (factory_aging_is_enabled()) {
-        return false;
-    }
-#endif
     if (PRODUCT_BT_DISCONNECT_POLICY_APP || system_get_btconn_state()) {
         return false;
     }
@@ -145,11 +137,6 @@ static bool app_router_should_block_by_bt_disconnect(const char* targetapp) {
  * @return 返回首页应用名称；配置异常时返回 `NULL`。
  */
 static const char* app_router_resolve_home(void) {
-#if defined(APP_NAME_FACTORY)
-    if (factory_aging_is_enabled()) {
-        return APP_NAME_FACTORY;
-    }
-#endif
     const char* home = product_app_role_name(PRODUCT_APP_ROLE_HOME);
 
     if (!system_config_get_langselection_finish()) {
@@ -415,12 +402,6 @@ bool app_router_set_app(const char* targetapp, app_router_entry_t mode) {
         floatair_err("router app %s not found", targetapp);
         return false;
     }
-#if defined(APP_NAME_FACTORY)
-    if (factory_aging_is_enabled() && strcmp(targetapp, APP_NAME_FACTORY) != 0) {
-        floatair_warn("router blocked by factory aging: target=%s", targetapp);
-        return false;
-    }
-#endif
     if (strcmp(g_router_curapp, targetapp) == 0) {
         g_router_entry_mode = mode;
         system_status_bar_set_position(

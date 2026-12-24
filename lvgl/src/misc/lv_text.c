@@ -7,7 +7,6 @@
  *      INCLUDES
  *********************/
 #include "lv_text_private.h"
-#include "lv_text_ap.h"
 #include "lv_math.h"
 #include "lv_log.h"
 #include "lv_assert.h"
@@ -52,6 +51,8 @@
 #endif
 static bool lv_text_shape_measure_width(const lv_font_t * font, const char * txt, uint32_t length,
                                         int32_t letter_space, int32_t * width_out);
+static uint32_t get_next_line(const char * txt, const lv_font_t * font, int32_t letter_space,
+                              int32_t max_width, int32_t * used_width, lv_text_flag_t flag, int32_t * measured_width);
 /**********************
  *  STATIC VARIABLES
  **********************/
@@ -137,6 +138,13 @@ static bool lv_text_shape_measure_width(const lv_font_t * font, const char * txt
 void lv_text_get_size(lv_point_t * size_res, const char * text, const lv_font_t * font, int32_t letter_space,
                       int32_t line_space, int32_t max_width, lv_text_flag_t flag)
 {
+    lv_text_get_size_with_line_cache(size_res, text, font, letter_space, line_space, max_width, flag, NULL);
+}
+
+void lv_text_get_size_with_line_cache(lv_point_t * size_res, const char * text, const lv_font_t * font,
+                                      int32_t letter_space, int32_t line_space, int32_t max_width,
+                                      lv_text_flag_t flag, lv_text_line_cache_t * cache)
+{
     size_res->x = 0;
     size_res->y = 0;
 
@@ -145,13 +153,32 @@ void lv_text_get_size(lv_point_t * size_res, const char * text, const lv_font_t 
 
     if(flag & LV_TEXT_FLAG_EXPAND) max_width = LV_COORD_MAX;
 
+    if(flag != LV_TEXT_FLAG_NONE) cache = NULL;
+    if(cache && (cache->font != font || cache->letter_space != letter_space || cache->width != max_width)) {
+        cache->count = 0;
+        cache->font = font;
+        cache->width = max_width;
+        cache->letter_space = letter_space;
+    }
+    uint32_t line_index = 0;
     uint32_t line_start     = 0;
     uint32_t new_line_start = 0;
     uint16_t letter_height = lv_font_get_line_height(font);
 
     /*Calc. the height and longest line*/
     while(text[line_start] != '\0') {
-        new_line_start += lv_text_get_next_line(&text[line_start], font, letter_space, max_width, NULL, flag);
+        int32_t act_line_length = -1;
+        if(cache && line_index < cache->count) {
+            new_line_start = cache->ends[line_index];
+        }
+        else {
+            new_line_start += get_next_line(&text[line_start], font, letter_space, max_width, NULL, flag,
+                                            &act_line_length);
+            if(cache && line_index < sizeof(cache->ends) / sizeof(cache->ends[0])) {
+                cache->ends[cache->count++] = new_line_start;
+            }
+        }
+        line_index++;
 
         if((unsigned long)size_res->y + (unsigned long)letter_height + (unsigned long)line_space > LV_MAX_OF(int32_t)) {
             LV_LOG_WARN("integer overflow while calculating text height");
@@ -162,8 +189,10 @@ void lv_text_get_size(lv_point_t * size_res, const char * text, const lv_font_t 
             size_res->y += line_space;
         }
 
-        /*Calculate the longest line*/
-        int32_t act_line_length = lv_text_get_width(&text[line_start], new_line_start - line_start, font, letter_space);
+        /* Wrapping may already have shaped this exact line, including cluster spacing. */
+        if(act_line_length < 0) {
+            act_line_length = lv_text_get_width(&text[line_start], new_line_start - line_start, font, letter_space);
+        }
 
         size_res->x = LV_MAX(act_line_length, size_res->x);
         line_start  = new_line_start;
@@ -207,14 +236,18 @@ void lv_text_get_size(lv_point_t * size_res, const char * text, const lv_font_t 
  * @param font pointer to a font
  * @param letter_space letter space
  * @param max_width max width of the text (break the lines to fit this size). Set COORD_MAX to avoid line breaks
- * @param flags settings for the text from 'txt_flag_type' enum
- * @param[out] word_w_ptr width (in pixels) of the parsed word. May be NULL.
+ * @param flag text layout flags from lv_text_flag_t
+ * @param[out] word_w_ptr required output for the parsed word's pixel width
+ * @param need_used_width whether the caller needs the measured line width
  * @return the index of the first char of the next word (in byte index not letter index. With UTF-8 they are different)
  */
 static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
-                                      int32_t letter_space, int32_t max_width,
-                                      lv_text_flag_t flag, uint32_t * word_w_ptr)
+                                      int32_t letter_space, int64_t max_width,
+                                      lv_text_flag_t flag, int64_t * word_w_ptr, bool need_used_width)
 {
+#if LV_TXT_LINE_BREAK_LONG_LEN > 0
+    (void)need_used_width;
+#endif
     if(txt == NULL || txt[0] == '\0') return 0;
     if(font == NULL) return 0;
 
@@ -224,7 +257,7 @@ static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
     uint32_t letter = 0;      /*Letter at i*/
     uint32_t letter_next = 0; /*Letter at i_next*/
     int32_t letter_w;
-    int32_t cur_w = 0;  /*Pixel Width of traversed string*/
+    int64_t cur_w = 0;  /*Pixel Width of traversed string*/
     uint32_t word_len = 0;   /*Number of characters in the traversed word*/
     uint32_t break_index = NO_BREAK_FOUND; /*only used for "long" words*/
     uint32_t break_letter_count = 0; /*Number of characters up to the long word break point*/
@@ -232,7 +265,7 @@ static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
     letter = lv_text_encoded_next(txt, &i_next);
     i_next_next = i_next;
 
-    /*Obtain the full word, regardless if it fits or not in max_width*/
+    /* Track the first character that exceeds max_width. */
     while(txt[i] != '\0') {
         letter_next = lv_text_encoded_next(txt, &i_next_next);
         word_len++;
@@ -246,6 +279,13 @@ static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
 
         /*Test if this character fits within max_width*/
         if(break_index == NO_BREAK_FOUND && (cur_w - letter_space) > max_width) {
+#if LV_TXT_LINE_BREAK_LONG_LEN == 0
+            /* No later character can move this first overflow boundary. */
+            if(!need_used_width) {
+                if(!(flag & LV_TEXT_FLAG_BREAK_ALL)) *word_w_ptr = 0;
+                return (flag & LV_TEXT_FLAG_BREAK_ALL) ? i : 0;
+            }
+#endif
             break_index = i;
             break_letter_count = word_len - 1;
             /*break_index is now pointing at the character that doesn't fit*/
@@ -317,9 +357,60 @@ static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
 #endif
 }
 
+#if LV_USE_HARFBUZZ_SHAPER
+static bool inside_cluster(const char *txt, uint32_t at)
+{
+    if(at == 0 || !txt[at] || txt[at] == '\r' || txt[at] == '\n') return false;
+    uint32_t prev = at;
+    uint32_t left = lv_text_encoded_prev(txt, &prev);
+    uint32_t right = lv_text_encoded_next(txt, &at);
+    return lv_text_shape_cluster_continues(left, right);
+}
+
+/* Inspect both sides of a soft break. Shaping only the candidate prefix
+ * loses the consonant or vowel on the other side of the break. */
+static uint32_t cluster_break(const char *txt, const lv_font_t *font, uint32_t at)
+{
+    if(!at || !txt[at] || (uint8_t)txt[at] <= ' ' || (uint8_t)txt[at - 1] <= ' ' ||
+       !lv_text_shape_font_available(font)) return at;
+    uint32_t safe = at;
+    while(inside_cluster(txt, safe)) lv_text_encoded_prev(txt, &safe);
+    if(!safe) {
+        safe = at;
+        while(inside_cluster(txt, safe)) lv_text_encoded_next(txt, &safe);
+        return safe; /* A single oversize cluster must still make progress. */
+    }
+
+    uint32_t start = safe, end = safe;
+    for(unsigned n = 0; n < 16 && start && (uint8_t)txt[start - 1] > ' '; n++)
+        lv_text_encoded_prev(txt, &start);
+    for(unsigned n = 0; n < 16 && (uint8_t)txt[end] > ' '; n++)
+        lv_text_encoded_next(txt, &end);
+    if(!lv_text_shape_available_range(font, txt + start, end - start)) return safe;
+    lv_text_shape_run_t run;
+    if(!lv_text_shape_run(font, txt + start, end - start, LV_BASE_DIR_AUTO, &run)) return safe;
+    uint32_t before = start, after = end;
+    for(uint32_t i = 0; i < run.glyph_count; i++) {
+        uint32_t boundary = start + run.glyphs[i].cluster;
+        if(boundary <= safe) before = LV_MAX(before, boundary);
+        else after = LV_MIN(after, boundary);
+    }
+    lv_text_shape_run_destroy(&run);
+    return before ? before : after;
+}
+#endif
+
 uint32_t lv_text_get_next_line(const char * txt, const lv_font_t * font,
                                int32_t letter_space, int32_t max_width,
                                int32_t * used_width, lv_text_flag_t flag)
+{
+    return get_next_line(txt, font, letter_space, max_width, used_width, flag, NULL);
+}
+
+/* used_width can include trailing spacing for ordinary words. Only pass a
+ * confirmed whole-line measurement back to the size calculation. */
+static uint32_t get_next_line(const char * txt, const lv_font_t * font, int32_t letter_space,
+                              int32_t max_width, int32_t * used_width, lv_text_flag_t flag, int32_t * measured_width)
 {
     if(used_width) *used_width = 0;
 
@@ -327,7 +418,8 @@ uint32_t lv_text_get_next_line(const char * txt, const lv_font_t * font,
     if(txt[0] == '\0') return 0;
     if(font == NULL) return 0;
 
-    int32_t line_w = 0;
+    int64_t line_w = 0;
+    int64_t available = max_width;
 
     /*If max_width doesn't matter simply find the new line character
      *without thinking about word wrapping*/
@@ -341,16 +433,17 @@ uint32_t lv_text_get_next_line(const char * txt, const lv_font_t * font,
         return i;
     }
 
-    if(flag & LV_TEXT_FLAG_EXPAND) max_width = LV_COORD_MAX;
     uint32_t i = 0;                                        /*Iterating index into txt*/
     const int32_t line_max_width = max_width;
+    bool leading_space = true;
+    bool line_shaped = false;
 
-    while(txt[i] != '\0' && max_width > 0) {
+    while(txt[i] != '\0' && available > 0) {
         lv_text_flag_t word_flag = flag;
-        if(i == 0) word_flag |= LV_TEXT_FLAG_BREAK_ALL;
+        if(leading_space) word_flag |= LV_TEXT_FLAG_BREAK_ALL;
 
-        uint32_t word_w = 0;
-        uint32_t advance = lv_text_get_next_word(&txt[i], font, letter_space, max_width, word_flag, &word_w);
+        int64_t word_w = 0;
+        uint32_t advance = lv_text_get_next_word(&txt[i], font, letter_space, available, word_flag, &word_w, used_width != NULL);
 
         if(advance == 0) {
             break;
@@ -359,24 +452,50 @@ uint32_t lv_text_get_next_line(const char * txt, const lv_font_t * font,
         int32_t shaped_line_w = 0;
         bool shaped_line_fit = lv_text_shape_measure_width(font, txt, i + advance, letter_space, &shaped_line_w);
         if(shaped_line_fit && shaped_line_w > line_max_width) {
+#if LV_USE_HARFBUZZ_SHAPER
+            /* Nominal advances can underestimate a long shaped word. Fit whole
+             * clusters instead of emitting a single code point from an empty line. */
+            if(leading_space) {
+                uint32_t end = i + advance;
+                while(end) {
+                    uint32_t prev = end;
+                    lv_text_encoded_prev(txt, &prev);
+                    if(!prev) break;
+                    uint32_t boundary = cluster_break(txt, font, prev);
+                    if(boundary >= end) break;
+                    end = boundary;
+                    if(lv_text_shape_measure_width(font, txt, end, letter_space, &shaped_line_w) &&
+                       shaped_line_w <= line_max_width) {
+                        i = end;
+                        line_w = shaped_line_w;
+                        line_shaped = true;
+                        break;
+                    }
+                }
+            }
+#endif
             break;
         }
 
+        line_shaped = shaped_line_fit;
         if(shaped_line_fit) {
             line_w = shaped_line_w;
-            max_width = line_max_width - shaped_line_w;
+            available = (int64_t)line_max_width - shaped_line_w;
         }
         else {
-            max_width -= word_w;
+            available -= word_w;
             line_w += word_w;
         }
 
+        for(uint32_t j = i; leading_space && j < i + advance; j++) {
+            leading_space = txt[j] == ' ' || txt[j] == '\t';
+        }
         i += advance;
 
         if(txt[0] == '\n' || txt[0] == '\r') break;
 
         if(txt[i] == '\n' || txt[i] == '\r') {
-            i++;  /*Include the following newline in the current line*/
+            i++;  /* Include the line ending in the consumed byte range. */
             break;
         }
 
@@ -386,14 +505,32 @@ uint32_t lv_text_get_next_line(const char * txt, const lv_font_t * font,
     if(i == 0) {
         uint32_t letter = lv_text_encoded_next(txt, &i);
         if(used_width != NULL) {
-            if(!lv_text_shape_measure_width(font, txt, i, letter_space, &line_w)) {
+            int32_t shaped_width;
+            if(lv_text_shape_measure_width(font, txt, i, letter_space, &shaped_width)) {
+                line_w = shaped_width;
+            }
+            else {
                 line_w = lv_font_get_glyph_width(font, letter, '\0');
             }
         }
     }
 
+#if LV_USE_HARFBUZZ_SHAPER
+    uint32_t boundary = cluster_break(txt, font, i);
+    if(boundary != i) {
+        i = boundary;
+        line_shaped = false;
+        if(used_width) line_w = lv_text_get_width(txt, i, font, letter_space);
+        if(txt[i] == '\n' || txt[i] == '\r') i++;
+    }
+#endif
+
+    /* CRLF occupies one hard break, including after a forced wrap. */
+    if(i && txt[i - 1] == '\r' && txt[i] == '\n') i++;
+
+    if(measured_width && line_shaped) *measured_width = (int32_t)line_w;
     if(used_width != NULL) {
-        *used_width = line_w;
+        *used_width = line_w < INT32_MIN ? INT32_MIN : line_w > INT32_MAX ? INT32_MAX : (int32_t)line_w;
     }
 
     return i;
@@ -480,37 +617,8 @@ char * lv_text_set_text_vfmt(const char * fmt, va_list ap)
     uint32_t len = lv_vsnprintf(NULL, 0, fmt, ap_copy);
     va_end(ap_copy);
 
-    char * text = 0;
-#if LV_USE_ARABIC_PERSIAN_CHARS
-    /*Put together the text according to the format string*/
-    char * raw_txt = lv_malloc(len + 1);
-    LV_ASSERT_MALLOC(raw_txt);
-    if(raw_txt == NULL) {
-        return NULL;
-    }
-
-    lv_vsnprintf(raw_txt, len + 1, fmt, ap);
-
-    /*Get the size of the Arabic text and process it*/
-    size_t len_ap = lv_text_ap_calc_bytes_count(raw_txt);
-    text = lv_malloc(len_ap + 1);
-    LV_ASSERT_MALLOC(text);
-    if(text == NULL) {
-        return NULL;
-    }
-    lv_text_ap_proc(raw_txt, text);
-
-    lv_free(raw_txt);
-#else
-    text = lv_malloc(len + 1);
-    LV_ASSERT_MALLOC(text);
-    if(text == NULL) {
-        return NULL;
-    }
-
-    lv_vsnprintf(text, len + 1, fmt, ap);
-#endif
-
+    char * text = lv_malloc(len + 1);
+    if(text) lv_vsnprintf(text, len + 1, fmt, ap);
     return text;
 }
 

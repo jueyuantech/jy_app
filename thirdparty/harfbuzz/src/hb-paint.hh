@@ -193,8 +193,8 @@ struct hb_paint_funcs_t
                                     const hb_font_t *font)
   {
     float upem = font->face->get_upem ();
-    int xscale = font->x_scale ? font->x_scale : upem;
-    int yscale = font->y_scale ? font->y_scale : upem;
+    float xscale = font->x_scale ? font->x_scale : upem;
+    float yscale = font->y_scale ? font->y_scale : upem;
 
     push_transform (paint_data,
 		    upem/xscale, 0,

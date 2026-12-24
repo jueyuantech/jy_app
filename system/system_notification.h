@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "app_def.h"
 #include "system/popups/notify/notify.h"
 #include "message.h"
 
@@ -101,11 +102,6 @@ bool system_notification_add_entries_batch(
     const system_notification_entry_t* entries,
     size_t count);
 bool system_notification_update_entry(const system_notification_entry_t* entry);
-/**
- * @brief 按通知 ID 删除通知详情。
- * @param[in] id 通知业务 ID。
- * @return 删除流程执行成功返回 `true`。
- */
 bool system_notification_remove_id(uint32_t id);
 /**
  * @brief 判断 Host 通知消息是否应跳过用户活动保活。

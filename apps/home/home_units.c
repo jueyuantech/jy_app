@@ -121,7 +121,8 @@ bool home_units_build_from_config(app_home_unit_t** out_units, size_t* out_count
     if (configured_count == 0) {
         return false;
     }
-    units = (app_home_unit_t*)malloc(sizeof(*units) * configured_count);
+    size_t capacity = configured_count;
+    units = (app_home_unit_t*)malloc(sizeof(*units) * capacity);
     if (units == NULL) {
         floatair_warn("alloc configured home units failed");
         return false;

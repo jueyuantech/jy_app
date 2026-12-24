@@ -70,10 +70,6 @@ function(jy_app_prepare_simulator_common)
         LV_ASSERT_HANDLER_INCLUDE="floatair_dbg.h"
     )
 
-    if(CONFIG_LV_USE_HARFBUZZ_SHAPER)
-        list(APPEND JY_APP_SIMULATOR_COMMON_COMPILE_DEFS LV_USE_HARFBUZZ_SHAPER=1)
-    endif()
-
     set(JY_APP_SIMULATOR_COMMON_COMPILE_DEFS
         ${JY_APP_SIMULATOR_COMMON_COMPILE_DEFS}
         PARENT_SCOPE

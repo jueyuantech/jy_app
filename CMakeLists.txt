@@ -154,6 +154,7 @@ set_property(SOURCE "${PROJECT_ROOT}/lvgl/src/draw/sw/blend/lv_draw_sw_blend_to_
 
 # LVGL 独立编译为静态库，应用只链接库并继承同一份配置宏。
 add_subdirectory("${LVGL_DIR}" "lvgl")
+target_compile_definitions(jy_lvgl PUBLIC LV_USE_HARFBUZZ_SHAPER=1)
 target_link_libraries(${TARGET_NAME} PRIVATE jy_lvgl)
 
 set_target_properties(${TARGET_NAME} PROPERTIES

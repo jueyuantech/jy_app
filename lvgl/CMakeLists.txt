@@ -16,6 +16,12 @@ if(SHEENBIDI_SOURCES)
     set_source_files_properties(${SHEENBIDI_SOURCES} PROPERTIES
         COMPILE_DEFINITIONS "SB_CONFIG_UNITY;SB_CONFIG_DISABLE_SCRATCH_MEMORY;SB_CONFIG_LVGL_MINIMAL"
     )
+    if(JY_APP_TARGET_PLATFORM STREQUAL "arm")
+        # lv_bidi.c releases each call's objects on the same task. Avoid
+        # exclusive-access retries on the M55's external-memory heap.
+        set_property(SOURCE ${SHEENBIDI_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS
+            SB_CONFIG_SINGLE_THREADED SB_CONFIG_ALLOW_NON_ATOMIC_FALLBACK)
+    endif()
 endif()
 
 if(NOT JY_APP_TARGET_PLATFORM STREQUAL "arm")

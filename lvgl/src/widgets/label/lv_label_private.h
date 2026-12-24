@@ -17,6 +17,7 @@ extern "C" {
 #include "../../draw/lv_draw_label_private.h"
 #include "../../core/lv_obj_private.h"
 #include "lv_label.h"
+#include "../../misc/lv_text_private.h"
 
 #if LV_USE_LABEL != 0
 
@@ -31,6 +32,7 @@ extern "C" {
 struct lv_label_t {
     lv_obj_t obj;
     char * text;
+    lv_text_line_cache_t * line_cache;
     union {
         char * tmp_ptr; /**< Pointer to the allocated memory containing the character replaced by dots */
         char tmp[LV_LABEL_DOT_NUM + 1]; /**< Directly store the characters if <=4 characters */
@@ -59,6 +61,11 @@ struct lv_label_t {
 /**********************
  * GLOBAL PROTOTYPES
  **********************/
+
+/** Reuse line boundaries for this label's owned text in wrap mode. */
+void lv_label_enable_line_cache(lv_obj_t * obj);
+const lv_text_line_cache_t * lv_label_get_line_cache(lv_obj_t * obj, const lv_font_t * font,
+                                                     int32_t width, int32_t letter_space);
 
 /**********************
  *      MACROS

@@ -9,6 +9,7 @@
  */
 #include "floatair_dbg.h"
 #include "system.h"
+#include "product_app.h"
 #include "system_config_json.h"
 #include "system_runtime_ui.h"
 #include "floatair_fs.h"
@@ -680,7 +681,7 @@ bool system_cfgfile_update(void) {
     cJSON_DeleteItemFromObjectCaseSensitive(root, "imudoubletapEnabled");
     cJSON_AddItemToObject(root, "imudoubletapEnabled", cJSON_CreateBool(config_imudoubletap_enabled));
 
-    cJSON_DeleteItemFromObjectCaseSensitive(root, "imutiltEnabled");
+	cJSON_DeleteItemFromObjectCaseSensitive(root, "imutiltEnabled");
     cJSON_AddItemToObject(root, "imutiltEnabled", cJSON_CreateBool(config_imutilt_enabled));
 
     cJSON_DeleteItemFromObjectCaseSensitive(root, "touchpadEnabled");
@@ -867,12 +868,18 @@ bool system_config_set_userguide(const char* progress) {
 }
 
 bool system_config_is_userguide_finished(void) {
+    if (product_app_role_name(PRODUCT_APP_ROLE_GUIDE) == NULL) {
+        return true;
+    }
     const char* progress = system_config_get_userguide();
 
     return strcmp(progress, SYSTEM_USERGUIDE_PROGRESS_TRUE) == 0;
 }
 
 bool system_config_get_langselection_finish(void) {
+    if (product_app_role_name(PRODUCT_APP_ROLE_LANGSELECTION) == NULL) {
+        return true;
+    }
     const char* curlang = system_config_get_curlang();
     floatair_dbg("curlang %s", curlang == NULL ? "NULL" : curlang);
     bool finished = (curlang != NULL && curlang[0] != '\0');

@@ -345,10 +345,10 @@ struct sbix
       if (strike_ppem && scale)
       {
 	float scale = font->face->get_upem () / (float) strike_ppem;
-	extents->x_bearing = roundf (extents->x_bearing * scale);
-	extents->y_bearing = roundf (extents->y_bearing * scale);
-	extents->width = roundf (extents->width * scale);
-	extents->height = roundf (extents->height * scale);
+	extents->x_bearing = hb_round_to_int<hb_position_t> (extents->x_bearing * scale);
+	extents->y_bearing = hb_round_to_int<hb_position_t> (extents->y_bearing * scale);
+	extents->width = hb_round_to_int<hb_position_t> (extents->width * scale);
+	extents->height = hb_round_to_int<hb_position_t> (extents->height * scale);
       }
 
       if (scale)

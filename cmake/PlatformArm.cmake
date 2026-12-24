@@ -153,16 +153,16 @@ set(PLATFORM_COMPILE_OPTIONS
     -fno-tree-switch-conversion
     -fomit-frame-pointer
     -fsigned-char
-    -fsingle-precision-constant
+    $<$<COMPILE_LANGUAGE:C>:-fsingle-precision-constant>
     -fno-builtin
     -Wall
     -Wextra
-    -Wstrict-prototypes
+    $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>
     -Wshadow
     -Wundef
     -Wdouble-promotion
     -Werror=date-time
-    -Werror=implicit-int
+    $<$<COMPILE_LANGUAGE:C>:-Werror=implicit-int>
     -Wfloat-conversion
     -Wimplicit-fallthrough
     -Wlogical-op
@@ -189,8 +189,6 @@ set(PLATFORM_LINK_OPTIONS
     main
     -Wl,--gc-sections
 )
-
-set(PLATFORM_COMPILE_DEFS JY_APP_SHAPE_ON_AP=1)
 
 # Conditional sources based on .config
 if(CONFIG_RPMSG_TTF_CLIENT)

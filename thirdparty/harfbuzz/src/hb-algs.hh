@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <limits>
 #include <functional>
 #include <new>
 
@@ -335,6 +336,28 @@ static inline float
 _hb_roundf (float x) { return floorf (x + .5f); }
 
 #define roundf(x) _hb_roundf(x)
+
+/* Preserve truncation for representable values. Out-of-range floats cannot
+ * be converted to integers by a C++ cast; saturate them and map NaN to zero. */
+template <typename Int, typename Float>
+static inline Int
+hb_float_to_int (Float value)
+{
+  static_assert (std::is_integral<Int>::value && std::is_floating_point<Float>::value, "");
+  constexpr Int lo = (std::numeric_limits<Int>::min) ();
+  constexpr Int hi = (std::numeric_limits<Int>::max) ();
+  if (unlikely (std::isnan (value))) return 0;
+  if (unlikely (value <= static_cast<Float> (lo))) return lo;
+  if (unlikely (value >= static_cast<Float> (hi))) return hi;
+  return static_cast<Int> (value);
+}
+
+template <typename Int, typename Float>
+static inline Int
+hb_round_to_int (Float value)
+{
+  return hb_float_to_int<Int> (roundf (value));
+}
 
 static inline void
 hb_sincos (float rotation, float &s, float &c)

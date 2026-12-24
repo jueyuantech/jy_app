@@ -235,9 +235,9 @@ struct AxisRecord
     Triple *axis_limit;
     if (user_axes_location.has (axisTag, &axis_limit))
     {
-      out->minValue.set_float (axis_limit->minimum);
-      out->defaultValue.set_float (axis_limit->middle);
-      out->maxValue.set_float (axis_limit->maximum);
+      out->minValue.set_float (static_cast<float> (axis_limit->minimum));
+      out->defaultValue.set_float (static_cast<float> (axis_limit->middle));
+      out->maxValue.set_float (static_cast<float> (axis_limit->maximum));
     }
     return_trace (true);
   }

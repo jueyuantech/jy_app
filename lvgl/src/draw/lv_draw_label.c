@@ -162,15 +162,33 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_label(lv_layer_t * layer, const lv_draw_label
     }
 
     LV_PROFILER_BEGIN;
+    /* The label can change before a queued draw task runs. Keep the offsets in the task. */
+    size_t line_bytes = dsc->line_count * sizeof(*dsc->line_ends);
+    lv_draw_label_dsc_t * new_dsc = lv_malloc(sizeof(*dsc) + line_bytes);
+    if(!new_dsc && line_bytes) {
+        line_bytes = 0;
+        new_dsc = lv_malloc(sizeof(*dsc));
+    }
+    if(!new_dsc) {
+        LV_PROFILER_END;
+        return;
+    }
+    lv_memcpy(new_dsc, dsc, sizeof(*dsc));
+    if(line_bytes) {
+        uint32_t * ends = (uint32_t *)(new_dsc + 1);
+        lv_memcpy(ends, dsc->line_ends, line_bytes);
+        new_dsc->line_ends = ends;
+    }
+    else {
+        new_dsc->line_count = 0;
+        new_dsc->line_ends = NULL;
+    }
     lv_draw_task_t * t = lv_draw_add_task(layer, coords);
-
-    t->draw_dsc = lv_malloc(sizeof(*dsc));
-    lv_memcpy(t->draw_dsc, dsc, sizeof(*dsc));
+    t->draw_dsc = new_dsc;
     t->type = LV_DRAW_TASK_TYPE_LABEL;
 
     /*The text is stored in a local variable so malloc memory for it*/
     if(dsc->text_local) {
-        lv_draw_label_dsc_t * new_dsc = t->draw_dsc;
         new_dsc->text = lv_strdup(dsc->text);
     }
 
@@ -329,12 +347,19 @@ static void lv_draw_label_draw_decor(lv_draw_unit_t * draw_unit, const lv_draw_l
     }
 }
 
+static uint32_t draw_line_end(const lv_draw_label_dsc_t * dsc, uint32_t start, uint32_t index, int32_t width)
+{
+    if(index < dsc->line_count && (index == 0 ? start == 0 : dsc->line_ends[index - 1] == start)) {
+        return dsc->line_ends[index];
+    }
+    return start + lv_text_get_next_line(dsc->text + start, dsc->font, dsc->letter_space, width, NULL, dsc->flag);
+}
+
 void lv_draw_label_iterate_characters(lv_draw_unit_t * draw_unit, const lv_draw_label_dsc_t * dsc,
                                       const lv_area_t * coords,
                                       lv_draw_glyph_cb_t cb)
 {
     const lv_font_t * font = dsc->font;
-    int32_t w;
 
     lv_area_t clipped_area;
     bool clip_ok = lv_area_intersect(&clipped_area, coords, draw_unit->clip_area);
@@ -345,17 +370,9 @@ void lv_draw_label_iterate_characters(lv_draw_unit_t * draw_unit, const lv_draw_
 
     lv_bidi_calculate_align(&align, &base_dir, dsc->text);
 
-    if((dsc->flag & LV_TEXT_FLAG_EXPAND) == 0) {
-        /*Normally use the label's width as width*/
-        w = lv_area_get_width(coords);
-    }
-    else {
-        /*If EXPAND is enabled then not limit the text's width to the object's width*/
-        lv_point_t p;
-        lv_text_get_size(&p, dsc->text, dsc->font, dsc->letter_space, dsc->line_space, LV_COORD_MAX,
-                         dsc->flag);
-        w = p.x;
-    }
+    /* The line breaker ignores width for EXPAND. Avoid shaping the whole
+     * label just to compute an unused wrapping limit. */
+    int32_t w = lv_area_get_width(coords);
 
     int32_t line_height_font = lv_font_get_line_height(font);
     int32_t line_height = line_height_font + dsc->line_space;
@@ -389,14 +406,15 @@ void lv_draw_label_iterate_characters(lv_draw_unit_t * draw_unit, const lv_draw_
         pos.y += dsc->hint->y;
     }
 
-    uint32_t line_end = line_start + lv_text_get_next_line(&dsc->text[line_start], font, dsc->letter_space, w, NULL,
-                                                           dsc->flag);
+    uint32_t line_index = 0;
+    while(line_index < dsc->line_count && dsc->line_ends[line_index] <= line_start) line_index++;
+    uint32_t line_end = draw_line_end(dsc, line_start, line_index, w);
 
     /*Go the first visible line*/
     while(pos.y + line_height_font < draw_unit->clip_area->y1) {
         /*Go to next line*/
         line_start = line_end;
-        line_end += lv_text_get_next_line(&dsc->text[line_start], font, dsc->letter_space, w, NULL, dsc->flag);
+        line_end = draw_line_end(dsc, line_start, ++line_index, w);
         pos.y += line_height;
 
         /*Save at the threshold coordinate*/
@@ -573,7 +591,7 @@ void lv_draw_label_iterate_characters(lv_draw_unit_t * draw_unit, const lv_draw_
 
         /*Go to next line*/
         line_start = line_end;
-        line_end += lv_text_get_next_line(&dsc->text[line_start], font, dsc->letter_space, w, NULL, dsc->flag);
+        line_end = draw_line_end(dsc, line_start, ++line_index, w);
 
         pos.x = coords->x1;
         /*Align to middle*/

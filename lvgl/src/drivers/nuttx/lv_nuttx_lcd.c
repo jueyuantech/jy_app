@@ -40,8 +40,10 @@ typedef struct {
     lv_display_t * disp;
     struct lcddev_area_s area;
     struct lcddev_area_align_s align_info;
-    uint8_t * frame_buf;       /**< 局部渲染后用于全屏提交到 LCD 驱动的影子 framebuffer。 */
-    uint32_t frame_buf_size;   /**< 影子 framebuffer 的总字节数。 */
+    uint8_t * allocated_buf;   /**< Primary buffer when allocated by LVGL. */
+#if LV_NUTTX_LCD_BUFFER_COUNT == 2
+    uint8_t * allocated_buf_2;
+#endif
     lv_area_t flush_area;      /**< 当前 LVGL 刷新帧内所有 flush 区域的外接矩形。 */
     bool flush_area_valid;     /**< 当前刷新帧是否已经记录过有效 flush 区域。 */
 } lv_nuttx_lcd_t;
@@ -306,23 +308,33 @@ static lv_display_t * lcd_init(int fd, int hor_res, int ver_res)
     uint32_t buf_size = frame_buf_size;
     lv_display_render_mode_t render_mode = LV_DISPLAY_RENDER_MODE_DIRECT;
 
-    lcd->frame_buf = lv_malloc_zeroed(frame_buf_size);
-    if(lcd->frame_buf == NULL) {
-        LV_LOG_ERROR("display frame_buf malloc failed");
-        lv_free(lcd);
-        return NULL;
+#ifdef LCDDEVIO_ACQUIREDRAWBUFFER
+    struct lcddev_drawbuffer_s buffer = { .size = frame_buf_size };
+    if(ioctl(fd, LCDDEVIO_ACQUIREDRAWBUFFER, (unsigned long)&buffer) == 0) {
+        draw_buf = buffer.data;
+        memset(draw_buf, 0, frame_buf_size);
     }
-    lcd->frame_buf_size = frame_buf_size;
-    draw_buf = lcd->frame_buf;
+    else if(errno != ENOTTY) {
+        LV_LOG_ERROR("display draw buffer acquire failed: %d", errno);
+        goto failed;
+    }
+#endif
+    if(draw_buf == NULL) {
+        lcd->allocated_buf = lv_malloc_zeroed(frame_buf_size);
+        if(lcd->allocated_buf == NULL) {
+            LV_LOG_ERROR("display frame_buf malloc failed");
+            goto failed;
+        }
+        draw_buf = lcd->allocated_buf;
+    }
 
 #if LV_NUTTX_LCD_BUFFER_COUNT == 2
     draw_buf_2 = lv_malloc(buf_size);
     if(draw_buf_2 == NULL) {
         LV_LOG_ERROR("display draw_buf_2 malloc failed");
-        lv_free(lcd->frame_buf);
-        lv_free(lcd);
-        return NULL;
+        goto failed;
     }
+    lcd->allocated_buf_2 = draw_buf_2;
 #endif
 
     lcd->fd = fd;
@@ -338,6 +350,12 @@ static lv_display_t * lcd_init(int fd, int hor_res, int ver_res)
     lv_display_set_driver_data(lcd->disp, lcd);
 
     return lcd->disp;
+
+failed:
+    lv_display_delete(disp);
+    lv_free(lcd->allocated_buf);
+    lv_free(lcd);
+    return NULL;
 }
 
 static void display_release_cb(lv_event_t * e)
@@ -348,30 +366,12 @@ static void display_release_cb(lv_event_t * e)
         lv_display_set_driver_data(disp, NULL);
         lv_display_set_flush_cb(disp, NULL);
 
-        /* clear display buffer */
-        if(disp->buf_1) {
-            if(dsc->frame_buf == (uint8_t *)disp->buf_1->data) {
-                dsc->frame_buf = NULL;
-            }
-            else {
-                lv_free(disp->buf_1->data);
-            }
-            disp->buf_1 = NULL;
-        }
-        if(disp->buf_2) {
-            if(dsc->frame_buf == (uint8_t *)disp->buf_2->data) {
-                dsc->frame_buf = NULL;
-            }
-            else {
-                lv_free(disp->buf_2->data);
-            }
-            disp->buf_2 = NULL;
-        }
-        if(dsc->frame_buf) {
-            lv_free(dsc->frame_buf);
-            dsc->frame_buf = NULL;
-            dsc->frame_buf_size = 0;
-        }
+        disp->buf_1 = NULL;
+        disp->buf_2 = NULL;
+        lv_free(dsc->allocated_buf);
+#if LV_NUTTX_LCD_BUFFER_COUNT == 2
+        lv_free(dsc->allocated_buf_2);
+#endif
 
         /* close device fb */
         if(dsc->fd >= 0) {

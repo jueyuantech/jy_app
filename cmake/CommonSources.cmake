@@ -12,21 +12,17 @@ set(GENERATED_UI_DIR "${CMAKE_BINARY_DIR}/generated/ui")
 set(PRODUCT_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/product")
 set(PRODUCT_MANIFEST "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}/product.json")
 
-if(CONFIG_LV_USE_BIDI OR CONFIG_LV_USE_HARFBUZZ_SHAPER)
-    set(SHEENBIDI_DIR "${THIRDPARTY_DIR}/sheenbidi")
-    set(SHEENBIDI_INCLUDE_DIRS
-        "${SHEENBIDI_DIR}/Headers"
-        "${SHEENBIDI_DIR}/Source"
-    )
-    set(SHEENBIDI_SOURCES
-        "${SHEENBIDI_DIR}/Source/SheenBidi.c"
-    )
-endif()
+set(SHEENBIDI_DIR "${THIRDPARTY_DIR}/sheenbidi")
+set(SHEENBIDI_INCLUDE_DIRS
+    "${SHEENBIDI_DIR}/Headers"
+    "${SHEENBIDI_DIR}/Source"
+)
+set(SHEENBIDI_SOURCES
+    "${SHEENBIDI_DIR}/Source/SheenBidi.c"
+)
 
-if(CONFIG_LV_USE_HARFBUZZ_SHAPER AND NOT JY_APP_TARGET_PLATFORM STREQUAL "arm")
-    include(HarfBuzzSources)
-    set(HARFBUZZ_BRIDGE_SOURCE "${LVGL_DIR}/src/misc/lv_text_shape_hb.cc")
-endif()
+include(HarfBuzzSources)
+set(HARFBUZZ_BRIDGE_SOURCE "${LVGL_DIR}/src/misc/lv_text_shape_hb.cc")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -49,28 +45,12 @@ if(NOT _product_apps_result EQUAL 0)
         "with exit code ${_product_apps_result}")
 endif()
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${PRODUCT_MANIFEST}"
-    "${PROJECT_ROOT}/scripts/generate_product_apps.py"
-)
 include("${PRODUCT_GENERATED_DIR}/product_app_sources.cmake")
-
-# 从 product.json 读取字体类型配置 (font_type / bitmap_font_size / bitmap_bpp)
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -c
-            "import json,sys;d=json.load(open(sys.argv[1]));print(d.get('font_type','freetype'));print(d.get('bitmap_font_size',32));print(d.get('bitmap_bpp',8))"
-            "${PRODUCT_MANIFEST}"
-    OUTPUT_VARIABLE _font_cfg_out
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    RESULT_VARIABLE _font_cfg_result
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${PRODUCT_MANIFEST_INPUTS}
+    "${PROJECT_ROOT}/scripts/generate_product_apps.py"
+    "${PROJECT_ROOT}/scripts/product_manifest.py"
 )
-if(NOT _font_cfg_result EQUAL 0)
-    message(FATAL_ERROR "Failed to read font_type from ${PRODUCT_MANIFEST}")
-endif()
-string(REPLACE "\n" ";" _font_cfg_list "${_font_cfg_out}")
-list(GET _font_cfg_list 0 JY_APP_FONT_TYPE)
-list(GET _font_cfg_list 1 JY_APP_BITMAP_FONT_SIZE)
-list(GET _font_cfg_list 2 JY_APP_BITMAP_BPP)
 message(STATUS "Font configuration: type=${JY_APP_FONT_TYPE} size=${JY_APP_BITMAP_FONT_SIZE} bpp=${JY_APP_BITMAP_BPP}")
 
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS "${APPS_DIR}/*.c")
@@ -97,16 +77,62 @@ foreach(_app_module IN LISTS PRODUCT_APP_MODULES)
 endforeach()
 
 file(GLOB_RECURSE SYSTEM_SOURCES CONFIGURE_DEPENDS "${SYSTEM_DIR}/*.c")
+if(NOT JY_APP_FONT_TYPE STREQUAL "bitmap")
+    list(REMOVE_ITEM SYSTEM_SOURCES "${SYSTEM_DIR}/bitmap_font.c")
+endif()
 file(GLOB_RECURSE COMMON_SOURCES CONFIGURE_DEPENDS "${COMMON_DIR}/*.c")
-file(GLOB_RECURSE LVGL_SOURCES "${LVGL_DIR}/src/*.c")
 file(GLOB_RECURSE SYSTEM_UI_JSON_SOURCES CONFIGURE_DEPENDS "${SYSTEM_DIR}/*.ui.json")
+
+list(FILTER SYSTEM_UI_JSON_SOURCES EXCLUDE REGEX ".*/system/product_overlay/.*")
 list(APPEND UI_JSON_SOURCES ${SYSTEM_UI_JSON_SOURCES})
+
+set(BT_DISCONNECT_UI_JSON
+    "${SYSTEM_DIR}/product_overlay/system_bt_disconnect_overlay.ui.json"
+)
+
+foreach(_custom_bt_disconnect_ui IN LISTS PRODUCT_SYSTEM_BT_DISCONNECT_OVERLAYS)
+    if(EXISTS "${PROJECT_ROOT}/${_custom_bt_disconnect_ui}")
+        set(BT_DISCONNECT_UI_JSON "${PROJECT_ROOT}/${_custom_bt_disconnect_ui}")
+        message(STATUS "Use custom bt disconnect ui: ${BT_DISCONNECT_UI_JSON}")
+        break()
+    endif()
+endforeach()
+
+set(BT_DISCONNECT_UI_ALIAS
+    "${CMAKE_BINARY_DIR}/generated/ui_json/system_bt_disconnect_overlay.ui.json"
+)
+
+file(MAKE_DIRECTORY
+    "${CMAKE_BINARY_DIR}/generated/ui_json"
+)
+
+configure_file(
+    "${BT_DISCONNECT_UI_JSON}"
+    "${BT_DISCONNECT_UI_ALIAS}"
+    COPYONLY
+)
+
+list(APPEND UI_JSON_SOURCES
+    "${BT_DISCONNECT_UI_ALIAS}"
+)
 
 set(RES_JSON_SOURCES "${PROJECT_ROOT}/ui.res.json")
 
 set(GENERATED_UI_SOURCES)
 set(GENERATED_UI_HEADERS)
 set(GENERATED_RES_HEADERS)
+
+# The final frame must be drawable while the filesystem is going to sleep.
+set(_screen_off_header "${GENERATED_UI_DIR}/screen_off_image.h")
+set(_screen_off_source "${PROJECT_ROOT}/lfsc/system/images/processing.jpg")
+add_custom_command(
+    OUTPUT "${_screen_off_header}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_ROOT}/scripts/embed_screen_off_image.py"
+            "${_screen_off_source}" "${_screen_off_header}"
+    DEPENDS "${_screen_off_source}" "${PROJECT_ROOT}/scripts/embed_screen_off_image.py"
+    VERBATIM
+)
+list(APPEND GENERATED_UI_HEADERS "${_screen_off_header}")
 
 foreach(_res_json IN LISTS RES_JSON_SOURCES)
     get_filename_component(_res_name_we "${_res_json}" NAME_WE)

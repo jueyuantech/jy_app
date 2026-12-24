@@ -186,7 +186,7 @@ Unknown `biz` or unknown `cmd` returns `ErrCmdErr`.
 
 | cmd | Request `data` | Success ACK `data` |
 | --- | --- | --- |
-| `getAll` | `{}` | `{ "manufacturer": string, "model": string, "edition": string, "sn": string, "ssn": string, "btMac": string, "btName": string, "bleMac": string, "bleName": string, "fwVer": string, "fontMd5": string, "bthVer": string, "protocolVer": string }` |
+| `getAll` | `{}` | `{ "manufacturer": string, "model": string, "edition": string, "sn": string, "ssn": string, "btMac": string, "btName": string, "bleMac": string, "bleName": string, "fwVer": string, "fontMd5": string, "fontType": string, "fontBaseSize": uint, "bthVer": string, "protocolVer": string }` |
 | `getManufacturer` | `{}` | `{ "manufacturer": string }` |
 | `getModel` | `{}` | `{ "model": string }` |
 | `getEdition` | `{}` | `{ "edition": string }` |
@@ -196,9 +196,15 @@ Unknown `biz` or unknown `cmd` returns `ErrCmdErr`.
 | `getBleMac` | `{}` | `{ "bleMac": string }` |
 | `getBleName` | `{}` | `{ "bleName": string }` |
 | `getFwVer` | `{}` | `{ "fwVer": string }` |
-| `getFontMd5` | `{}` | `{ "fontMd5": string }`; 32 lowercase hexadecimal characters for the current ROMFS `font.ttf` |
+| `getFontMd5` | `{}` | `{ "fontMd5": string }`; 32 lowercase hexadecimal characters for the source TTF (before conversion on bitmap products) |
 | `getBthVer` | `{}` | `{ "bthVer": string }` |
 | `getProtocolVer` | `{}` | `{ "protocolVer": string }` |
+
+`fontType` is `"ttf"` or `"bitmap"`. `fontBaseSize` is the bitmap generation size, or 0 for TTF. `fontMd5` always hashes the source TTF, including on bitmap products. Hosts must verify the source hash before choosing the metric backend.
+
+Bitmap advance uses two integer rounding steps: `baseAdvance = (hmtxAdvance * fontBaseSize + unitsPerEm / 2) / unitsPerEm`, then `advance = (baseAdvance * textSizePx + fontBaseSize / 2) / fontBaseSize`. Line height applies the same steps to `hhea.ascent - hhea.descent + hhea.lineGap`. FreeType generates glyph pixels only; advances no longer use `getlength()`.
+
+These fields define the new bitmap metric convention. Older firmware without `fontType`, or mismatched source hashes, does not guarantee matching host layout.
 
 ### 5.2 SystemConfig
 
@@ -823,7 +829,7 @@ map(1) {
 
 ### 6.4 Translate
 
-Every Speech entry supports both `mode=0` single-language hints and `mode=1` dual-language hints through `setLanguageHint` and reuses the same Speech page implementation. With `reportdoubleclick=true`, a double-click is reported through `SystemInd.onTouchEvent` with `event=2` and the glasses do not exit. The phone may display the existing `TapMsgbox` through `TapMsgbox.showTapMsgbox` when confirmation is required. With `reportdoubleclick=false`, the glasses handle the double-click locally: `exitdoubleclick=true` displays the local exit confirmation dialog, while `exitdoubleclick=false` exits directly.
+Every Speech entry supports both `mode=0` single-language hints and `mode=1` dual-language hints through `setLanguageHint` and reuses the same Speech page implementation. With `reportdoubleclick=true`, a double-click is reported through `SystemInd.onTouchEvent` with `event=2` and the glasses do not exit. With `reportdoubleclick=false`, the glasses handle the double-click locally: `exitdoubleclick=true` displays the local exit confirmation dialog, while `exitdoubleclick=false` exits directly.
 
 | cmd | Request `data` | Success ACK `data` |
 | --- | --- | --- |
@@ -859,14 +865,14 @@ map(3) {
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `menuId` | `uint32` | Yes | Phone-defined menu instance or version ID |
-| `selectedItemId` | `uint32` | Yes | Currently highlighted item ID; must match an `items[].id` |
-| `items` | `array` | Yes | At least one item with unique IDs; the practical limit depends on packet size and available memory |
+| `selectedItemId` | `uint32` | Yes | Highlighted item ID for a nonempty menu; must match an `items[].id`. Ignored for an empty menu |
+| `items` | `array` | Yes | Unique IDs when nonempty; an empty array closes the menu |
 | `items[].id` | `uint32` | Yes | Phone-defined item ID |
 | `items[].label` | `string` | Yes | Non-empty item label displayed verbatim on the glasses, up to 63 UTF-8 bytes |
 
 While the menu is visible, the glasses do not change the highlighted item locally and do not emit a menu-specific selection message. Left swipe, right swipe, and click continue to use the existing `SystemInd.onTouchEvent` report with `event=6`, `event=7`, and `event=1`, respectively. The phone decides whether to select the previous item, select the next item, or confirm, and may send another `setFunctionMenu` command to refresh the highlight.
 
-The roller reuses three display slots for the previous, current, and next items. Any other Speech command hides the menu. `SystemControl.setProgressVisible` with `visible=1` also hides it. The phone then updates the page through the applicable Speech command.
+The roller reuses three display slots for the previous, current, and next items. Other Speech commands hide the menu. `setState` validates the requested state before hiding it. `SystemControl.setProgressVisible` with `visible=1` also hides it. The phone then updates the page through the applicable Speech command.
 
 ### 6.5 AI
 
@@ -906,7 +912,7 @@ Prompter uses `id=5` and routes by `cmd`. With `reportdoubleclick=true`, a doubl
 | `setTick` | `{ "tick": uint32 }` | `{}` |
 | `setState` | `{ "state": uint32 }`, `0` pause, `1` running | `{}` |
 
-Prompter supports the optional `seekTo.duration` field in milliseconds. When omitted or set to `0`, the view jumps directly to the target text position without animation. When greater than `0`, adjacent text windows that can be joined scroll for the requested duration; non-contiguous windows still jump directly.
+The standard Prompter implementation supports the optional `seekTo.duration` field in milliseconds. When omitted or set to `0`, the view jumps directly to the target text position without animation. When greater than `0`, adjacent text windows that can be joined scroll for the requested duration; non-contiguous windows still jump directly.
 
 `setFileListMenu`:
 

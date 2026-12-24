@@ -15,12 +15,9 @@
 
 #include <string.h>
 
-extern void rpmsgttf_cache_bitmap_enable(bool enable);
-
 #define SPEECH_DEFAULT_EXIT_DOUBLE_CLICK true      ///< Speech 配置缺失时默认启用双击退出确认。
 #define SPEECH_DEFAULT_REPORT_DOUBLE_CLICK false   ///< Speech 配置缺失时默认由眼镜端处理双击退出。
 #define SPEECH_APP_PROFILE_MAX 8                   ///< Speech 可注册逻辑入口上限。
-
 static const speech_app_profile_t* s_speech_profiles[SPEECH_APP_PROFILE_MAX];
 static app_message_t s_speech_msgs[SPEECH_APP_PROFILE_MAX];
 static app_t s_speech_apps[SPEECH_APP_PROFILE_MAX];
@@ -29,7 +26,6 @@ static bool s_speech_msg_registered = false;    ///< Speech 消息是否已注�
 static bool s_speech_exit_double_click_confirm_enabled = SPEECH_DEFAULT_EXIT_DOUBLE_CLICK; ///< 双击退出是否需要确认。
 static bool s_speech_report_double_click_enabled = SPEECH_DEFAULT_REPORT_DOUBLE_CLICK; ///< 双击是否仅上报手机。
 static bool s_speech_bordered_stt_enabled = false; ///< 当前 Speech 应用是否使用左右带框气泡。
-
 static const speech_app_profile_t* speech_current_profile(void) {
     return speech_profile_from_app_name(app_manager_current_name());
 }
@@ -146,7 +142,7 @@ static void speech_app_on_start(void) {
     system_runtime_state_set_kws_intercept(
         SYSTEM_KWS_INTERCEPT_REASON_SPEECH_ACTIVE,
         false);
-    rpmsgttf_cache_bitmap_enable(true);
+    app_font_cache_enable(true);
 
     if (!speech_msg_register_once()) {
         floatair_assert(false, "app_msg_register failed");
@@ -169,7 +165,7 @@ static void speech_app_on_stop(void) {
     speech_stt_clear();
     stt_service_deinit();
     s_speech_bordered_stt_enabled = false;
-    rpmsgttf_cache_bitmap_enable(false);
+    app_font_cache_enable(false);
 }
 
 bool speech_runtime_register(const void* profile_context) {

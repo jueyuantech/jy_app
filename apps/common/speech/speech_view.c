@@ -178,6 +178,16 @@ static bool speech_status_bar_widgets_valid(speech_view_context_t* ctx) {
            lv_obj_is_valid(ctx->mic_direction);
 }
 
+static void speech_update_waveicon(speech_view_context_t* ctx) {
+    if (ctx == NULL) {
+        return;
+    }
+
+    if (ctx->waveicon != NULL && lv_obj_is_valid(ctx->waveicon)) {
+        stt_view_update_waveicon(ctx->waveicon, ctx->speech_state == SPEECH_STATE_STARTED);
+    }
+}
+
 static bool speech_status_bar_ensure_widgets(speech_view_context_t* ctx) {
     lv_obj_t* status_bar = system_get_status_bar(STATUS_BAR_POS_BOTTOM);
 
@@ -197,6 +207,7 @@ static bool speech_status_bar_ensure_widgets(speech_view_context_t* ctx) {
         ctx->mic_direction = status_bar_add_image(status_bar, UI_RES_IMAGE_MICPHONE, STATUS_BAR_WIDGET_ALIGN_RIGHT);
     }
 
+    speech_update_waveicon(ctx);
     return speech_status_bar_widgets_valid(ctx);
 }
 
@@ -376,6 +387,11 @@ static bool speech_function_menu_find_selected(const speech_function_menu_t* men
     return selected_found;
 }
 
+/**
+ * @brief 关闭功能菜单后恢复状态栏。
+ * @param[in] ctx Speech 页面上下文。
+ * @return 无返回值。
+ */
 static void speech_function_menu_restore_status(speech_view_context_t* ctx) {
     if (ctx == NULL || ctx->page_mode == SPEECH_PAGE_MODE_NONE) {
         return;
@@ -383,7 +399,7 @@ static void speech_function_menu_restore_status(speech_view_context_t* ctx) {
 
     stt_view_update_audio_source(ctx->audio_source);
     stt_view_update_mic_direction(ctx->mic_direction);
-    stt_view_update_waveicon(ctx->waveicon, ctx->page_mode == SPEECH_PAGE_MODE_STT);
+    speech_update_waveicon(ctx);
 }
 
 static void speech_function_menu_apply_roller_cfg(speech_view_context_t* ctx) {
@@ -414,9 +430,11 @@ bool speech_function_menu_show(const speech_function_menu_t* menu) {
     lv_obj_t* menu_obj = NULL;
     const char** labels = NULL;
 
-    if (ctx == NULL || ctx->function_menu == NULL ||
-        !roller_is_valid(ctx->function_menu_roller) ||
-        !speech_function_menu_find_selected(menu, &selected_index)) {
+    if (!speech_function_menu_find_selected(menu, &selected_index)) {
+        return false;
+    }
+    floatair_info("speech function menu item: %u", (unsigned int)menu->selected_item_id);
+    if (ctx->function_menu == NULL || !roller_is_valid(ctx->function_menu_roller)) {
         return false;
     }
 
@@ -442,7 +460,7 @@ bool speech_function_menu_show(const speech_function_menu_t* menu) {
     if (ctx->mic_direction != NULL && lv_obj_is_valid(ctx->mic_direction)) {
         lv_obj_add_flag(ctx->mic_direction, LV_OBJ_FLAG_HIDDEN);
     }
-    stt_view_update_waveicon(ctx->waveicon, false);
+    speech_update_waveicon(ctx);
 
     ui_widget_set_visible(UI_WIDGET(ctx->function_menu), true);
     menu_obj = container_get_obj(ctx->function_menu);
@@ -491,7 +509,6 @@ static void speech_exit_msgbox_on_choice(msgbox_choice_t choice, void* user_data
  */
 static void speech_show_exit_msgbox(speech_view_context_t* ctx) {
     const speech_app_profile_t* view_cfg = speech_config(ctx);
-
     if (ctx == NULL || view_cfg == NULL) {
         return;
     }
@@ -522,7 +539,7 @@ static void speech_mode_go_none(speech_view_context_t* ctx) {
     ui_widget_set_visible(UI_WIDGET(ctx->transcribe_lang), false);
     ui_widget_set_visible(UI_WIDGET(ctx->translate_lang), false);
     ui_widget_set_visible(UI_WIDGET(ctx->scroll), false);
-    stt_view_update_waveicon(ctx->waveicon, false);
+    speech_update_waveicon(ctx);
 }
 
 static void speech_mode_show_description(speech_view_context_t* ctx, const char* text) {
@@ -541,7 +558,7 @@ static void speech_mode_show_description(speech_view_context_t* ctx, const char*
     ui_widget_set_visible(UI_WIDGET(ctx->content), false);
     speech_update_lang_hint();
     ui_widget_set_visible(UI_WIDGET(ctx->scroll), false);
-    stt_view_update_waveicon(ctx->waveicon, false);
+    speech_update_waveicon(ctx);
 }
 
 static void speech_mode_go_stt(speech_view_context_t* ctx) {
@@ -560,7 +577,7 @@ static void speech_mode_go_stt(speech_view_context_t* ctx) {
     if (ctx->content != NULL) {
         lv_obj_update_layout(container_get_obj(ctx->content));
     }
-    stt_view_update_waveicon(ctx->waveicon, true);
+    speech_update_waveicon(ctx);
 }
 
 static void speech_stt_init_row(speech_stt_row_t* row, lv_obj_t* parent) {
@@ -802,13 +819,16 @@ static void speech_stt_hide_all_rows(speech_view_context_t* ctx) {
     }
 }
 
-static lv_base_dir_t speech_text_base_dir(bool is_source) {
-    uint8_t direction = is_source ? stt_config.sourceTextDirection : stt_config.targetTextDirection;
-
+static lv_base_dir_t speech_base_dir_from_direction(uint8_t direction) {
     if (direction == TEXT_DIRECTION_AUTO) {
         return LV_BASE_DIR_AUTO;
     }
     return direction == TEXT_DIRECTION_RTL ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR;
+}
+
+static lv_base_dir_t speech_text_base_dir(bool is_source) {
+    return speech_base_dir_from_direction(
+        is_source ? stt_config.sourceTextDirection : stt_config.targetTextDirection);
 }
 
 static void speech_stt_update_now(void) {
@@ -824,6 +844,7 @@ static void speech_stt_update_now(void) {
     }
 
     speech_update_lang_hint();
+    speech_update_waveicon(ctx);
 
     if (ctx->scroll == NULL) {
         floatair_info("speech_scroll == NULL");
@@ -889,8 +910,10 @@ static void speech_stt_update_now(void) {
         const char* translate_text = stt_buffer_get_translate_by_index(index);
         const char* first = transcribe_text;
         const char* second = NULL;
-        lv_base_dir_t first_dir = speech_text_base_dir(true);
-        lv_base_dir_t second_dir = speech_text_base_dir(false);
+        lv_base_dir_t first_dir = speech_base_dir_from_direction(
+            stt_buffer_get_text_direction_by_index(index, true));
+        const lv_base_dir_t second_dir = speech_base_dir_from_direction(
+            stt_buffer_get_text_direction_by_index(index, false));
         uint32_t area = stt_buffer_get_area_by_index(index);
         bool is_bottom_most = false;
 
@@ -901,18 +924,16 @@ static void speech_stt_update_now(void) {
         if (stt_config.transMode == TRANSMODE_SHOW_ONLY_TRANS) {
             if (translate_text != NULL && translate_text[0] != '\0') {
                 first = translate_text;
-                first_dir = speech_text_base_dir(false);
+                first_dir = second_dir;
             }
         } else if (stt_config.transMode == TRANSMODE_SHOW_ONLY_ORI) {
             if (transcribe_text == NULL || transcribe_text[0] == '\0') {
                 first = translate_text;
-                first_dir = speech_text_base_dir(false);
+                first_dir = second_dir;
             }
         } else {
             first = transcribe_text;
             second = translate_text;
-            first_dir = speech_text_base_dir(true);
-            second_dir = speech_text_base_dir(false);
         }
 
         if ((first == NULL || first[0] == '\0') &&
@@ -983,11 +1004,17 @@ void speech_stt_clear(void) {
     }
 }
 
+/**
+ * @brief 处理 Speech 菜单上报、按入口配置翻页和退出操作。
+ * @param[in] event 页面触摸事件。
+ * @return 无返回值。
+ */
 static void speech_touch_event_handle(lv_event_t* event) {
     speech_view_context_t* ctx = (speech_view_context_t*)lv_event_get_user_data(event);
     lv_event_code_t code = lv_event_get_code(event);
     const speech_app_profile_t* profile = NULL;
     bool can_scroll = false;
+    bool scroll_next = false;
 
     if (ctx == NULL) {
         return;
@@ -999,6 +1026,8 @@ static void speech_touch_event_handle(lv_event_t* event) {
         switch (code) {
         case LV_EVENT_GESTURE_LEFT:
         case LV_EVENT_GESTURE_RIGHT:
+            (void)system_report_touch_event(code);
+            return;
         case LV_EVENT_CLICKED:
             (void)system_report_touch_event(code);
             return;
@@ -1020,32 +1049,24 @@ static void speech_touch_event_handle(lv_event_t* event) {
                   ctx->scroll != NULL &&
                   stt_size() > 0 &&
                   stt_buffer_get_is_final_by_index(0));
+    scroll_next = code == LV_EVENT_GESTURE_RIGHT;
+    if (profile != NULL && profile->forward_swipe_next_page) {
+        scroll_next = code == LV_EVENT_GESTURE_LEFT;
+    }
 
     switch (code) {
     case LV_EVENT_GESTURE_LEFT:
-        if (ctx->page_mode == SPEECH_PAGE_MODE_STT) {
-            if (ctx->scroll == NULL) {
-                floatair_info("speech_scroll == NULL");
-                break;
-            }
-            if (can_scroll) {
+    case LV_EVENT_GESTURE_RIGHT:
+        if (can_scroll) {
+            if (scroll_next) {
+                container_scroll_down(ctx->scroll, 1.0f / 2.0f, LV_ANIM_ON);
+            } else {
                 container_scroll_up(ctx->scroll, 1.0f / 2.0f, LV_ANIM_ON);
             }
         }
         break;
-    case LV_EVENT_GESTURE_RIGHT:
-        if (ctx->page_mode == SPEECH_PAGE_MODE_STT) {
-            if (ctx->scroll == NULL) {
-                floatair_info("speech_scroll == NULL");
-                break;
-            }
-            if (can_scroll) {
-                container_scroll_down(ctx->scroll, 1.0f / 2.0f, LV_ANIM_ON);
-            }
-        }
-        break;
     case LV_EVENT_CLICKED:
-        system_report_touch_event(code);
+        (void)system_report_touch_event(code);
         break;
     case LV_EVENT_LONG_PRESSED:
         system_report_touch_event(code);
@@ -1335,12 +1356,13 @@ bool speech_set_state(uint8_t state) {
 
     ctx->speech_state = state;
     ctx->speech_state_received = true;
+    speech_update_waveicon(ctx);
 
     system_runtime_state_set_kws_intercept(
         SYSTEM_KWS_INTERCEPT_REASON_SPEECH_ACTIVE,
         kws_intercepted);
 
-    if (ctx != NULL && ctx->action_hint != NULL) {
+    if (ctx->action_hint != NULL) {
         label_set_text(ctx->action_hint, app_get_str(text_key));
         ui_widget_set_visible(UI_WIDGET(ctx->action_hint), true);
     }

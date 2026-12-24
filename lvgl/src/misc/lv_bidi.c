@@ -277,20 +277,32 @@ lv_base_dir_t lv_bidi_detect_base_dir(const char * txt)
     SBAlgorithmRef algorithm;
     SBParagraphRef paragraph;
     lv_base_dir_t dir = LV_BASE_DIR_LTR;
-
-    if(len == 0) {
-        if(LV_BIDI_BASE_DIR_DEF == LV_BASE_DIR_RTL) return LV_BASE_DIR_RTL;
-        return LV_BASE_DIR_LTR;
-    }
+    SBUInteger start = 0;
+    SBUInteger next = 0;
 
     codepoint_sequence.stringEncoding = SBStringEncodingUTF8;
     codepoint_sequence.stringBuffer = txt;
     codepoint_sequence.stringLength = len;
 
+    /* A label can start partway through a document, on an empty paragraph. */
+    while(start < len) {
+        SBCodepoint cp = SBCodepointSequenceGetCodepointAt(&codepoint_sequence, &next);
+        SBBidiType type = SBCodepointGetBidiType(cp);
+        if(type == SBBidiTypeL) return LV_BASE_DIR_LTR;
+        if(type == SBBidiTypeR || type == SBBidiTypeAL) return LV_BASE_DIR_RTL;
+
+        /* NBSP and narrow NBSP are spaces with bidi class CS. */
+        if(type != SBBidiTypeWS && type != SBBidiTypeB && type != SBBidiTypeS &&
+           type != SBBidiTypeBN && cp != 0x00a0 && cp != 0x202f) break;
+        start = next;
+    }
+    if(start == len) return LV_BIDI_BASE_DIR_DEF == LV_BASE_DIR_RTL ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR;
+
+    /* For other prefixes, including isolates, use the paragraph algorithm. */
     algorithm = SBAlgorithmCreate(&codepoint_sequence);
     if(algorithm == NULL) return dir;
 
-    paragraph = SBAlgorithmCreateParagraph(algorithm, 0, len, SBLevelDefaultLTR);
+    paragraph = SBAlgorithmCreateParagraph(algorithm, start, len - start, SBLevelDefaultLTR);
     if(paragraph) {
         dir = lv_bidi_from_sheen_level(SBParagraphGetBaseLevel(paragraph));
         SBParagraphRelease(paragraph);

@@ -90,7 +90,11 @@ static bool speech_setfunctionmenu(mpack_node_t node, msg_pack_t* msg) {
         return app_mpack_send_ack(msg, ErrPayloadErr);
     }
     item_count = mpack_node_array_length(items);
-    if (item_count == 0 || item_count > UINT32_MAX ||
+    if (item_count == 0) {
+        speech_function_menu_hide();
+        return app_mpack_send_ack(msg, Dp_ErrNone);
+    }
+    if (item_count > UINT32_MAX ||
         item_count > SIZE_MAX / sizeof(*menu.items)) {
         return app_mpack_send_ack(msg, ErrBadParam);
     }
@@ -265,19 +269,19 @@ static bool speech_setborderedstt(mpack_node_t node, msg_pack_t* msg) {
 }
 
 static bool speech_setstate(mpack_node_t node, msg_pack_t* msg) {
-    uint8_t state = 0;
+    uint64_t state = 0;
 
     if (msg == NULL) {
         return false;
     }
-    if (!app_msg_get_u8(node, false, "state", &state)) {
+    if (!app_msg_get_u64(node, false, "state", &state) || state > 1) {
         floatair_err("state err");
         return app_mpack_send_ack(msg, ErrBadParam);
     }
-    if (!speech_set_state(state)) {
+    speech_function_menu_hide();
+    if (!speech_set_state((uint8_t)state)) {
         return app_mpack_send_ack(msg, ErrBadParam);
     }
-
     return app_mpack_send_ack(msg, Dp_ErrNone);
 }
 
@@ -339,7 +343,8 @@ bool speech_route_cmd(mpack_node_t node, msg_pack_t* msg) {
         return app_mpack_send_ack(msg, ErrIDErr);
     }
 
-    if (strcmp(msg->cmd, "setFunctionMenu") != 0) {
+    /* setState 校验通过后再隐藏功能菜单。 */
+    if (strcmp(msg->cmd, "setFunctionMenu") != 0 && strcmp(msg->cmd, "setState") != 0) {
         speech_function_menu_hide();
     }
 

@@ -47,10 +47,10 @@ _fix_ascender_descender (float value, hb_ot_metrics_tag_t metrics_tag)
 {
   if (metrics_tag == HB_OT_METRICS_TAG_HORIZONTAL_ASCENDER ||
       metrics_tag == HB_OT_METRICS_TAG_VERTICAL_ASCENDER)
-    return fabs ((double) value);
+    return fabsf (value);
   if (metrics_tag == HB_OT_METRICS_TAG_HORIZONTAL_DESCENDER ||
       metrics_tag == HB_OT_METRICS_TAG_VERTICAL_DESCENDER)
-    return -fabs ((double) value);
+    return -fabsf (value);
   return value;
 }
 

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""计算字体文件 MD5，并将摘要写入同目录的 font.md5。
-
-支持传入多个字体文件（多字号点阵字库场景），
-将所有文件内容按顺序拼接后计算 MD5，确保任一字库变更都会使摘要变化。
-"""
+"""计算源 TTF 的 MD5，写入 ROMFS 的 font.md5；点阵和 TTF 产品使用同一口径。"""
 
 from __future__ import annotations
 
@@ -12,13 +8,12 @@ import hashlib
 from pathlib import Path
 
 
-def calculate_md5(paths: list[Path]) -> str:
-    """分块计算多个文件拼接后的 MD5，避免将整个字库加载到内存。"""
+def calculate_md5(path: Path) -> str:
+    """分块计算源 TTF 的 MD5，避免将整个字库加载到内存。"""
     digest = hashlib.md5()
-    for path in paths:
-        with path.open("rb") as font_file:
-            for chunk in iter(lambda: font_file.read(1024 * 1024), b""):
-                digest.update(chunk)
+    with path.open("rb") as font_file:
+        for chunk in iter(lambda: font_file.read(1024 * 1024), b""):
+            digest.update(chunk)
     return digest.hexdigest()
 
 
@@ -29,23 +24,23 @@ def parse_args() -> argparse.Namespace:
         "--font",
         required=True,
         type=Path,
-        action="append",
-        help="待计算的字体文件路径，可多次指定（多字号字库）",
+        help="用于生成系统字库的源 TTF 路径",
     )
+    parser.add_argument("--output", type=Path, help="输出摘要路径，默认源 TTF 同目录 font.md5")
     return parser.parse_args()
 
 
 def main() -> int:
-    """生成 font.md5 文件（与第一个字体文件同目录）。"""
+    """生成源 TTF 摘要文件。"""
     args = parse_args()
-    font_paths = [p.resolve() for p in args.font]
-    for font_path in font_paths:
-        if not font_path.is_file():
-            raise FileNotFoundError(f"font file not found: {font_path}")
+    font_path = args.font.resolve()
+    if not font_path.is_file():
+        raise FileNotFoundError(f"font file not found: {font_path}")
 
-    output_path = font_paths[0].with_name("font.md5")
+    output_path = args.output.resolve() if args.output else font_path.with_name("font.md5")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = output_path.with_name(f"{output_path.name}.tmp")
-    temporary_path.write_text(calculate_md5(font_paths), encoding="ascii")
+    temporary_path.write_text(calculate_md5(font_path), encoding="ascii")
     temporary_path.replace(output_path)
     return 0
 

@@ -204,27 +204,43 @@ CMake 模块按职责拆分：
 
 `JY_APP_PRODUCT` 用于选择产品 overlay，默认值为 `jytek`。CMake 配置阶段会先执行 overlay 清理，再应用对应产品目录。
 
-每个 `products/<product>/lfsd/` 都保存该产品完整的 LFSD 输入，包括通用资源和产品专属配置。仓库根目录 `lfsd/` 只是在产品同步和构建期间生成的工作副本，目录整体由 Git 忽略，不保存任何受版本控制的源文件。
-
-Overlay 清理会清空根目录 `lfsd/`，随后把当前产品的 `lfsd/` 完整复制到根目录。切换产品时必须执行该同步流程，避免保留上一个产品的文件。修改通用 LFSD 资源时，需要同步更新所有使用该资源的产品目录。
+基础产品在 `products/<product>/lfsd/` 提供完整的 LFSD 输入。仓库根目录 `lfsd/` 是 Git 忽略的构建工作副本。同步时先清空工作副本，再依次复制基础产品和派生产品的文件。同路径文件采用最末层版本。
 
 每个 Speech 逻辑 App 的配置独立保存在 `products/<product>/lfsd/apps/<app>/config.json`；多个 Speech 入口之间不得再共用 `apps/speech/config.json`。
 其中 `borderedstt` 控制 STT 正文是否按消息 `area` 左右排列带框气泡；未配置或为 `false` 时保持无框正文布局。
 
 每个 `products/<product>/product.json` 使用正向清单声明参与构建的 App 模块、逻辑 App 的 name/msgid、公共角色和能力。构建只收集清单中的 `apps/<app>/`，并在构建目录生成身份定义和注册表；未列入清单的 App 目录不会参与源码或 UI 编译。
 
-`apps/common/` 存放多个 App 复用且不包含产品身份的共享实现，产品通过 `common_modules` 正向选择参与编译的共享子模块。复用共享运行时的逻辑入口使用静态 profile 描述符，因此可以独立删除入口目录，而不会复制 Speech、Phone 或 STT 视图代码。
+`apps/common/` 存放多个 App 复用且不包含产品身份的共享实现，产品通过 `common_modules` 正向选择参与编译的共享子模块。复用共享运行时的逻辑入口使用静态 profile 描述符，因此可以独立删除入口目录，而不会复制 Speech 或 STT 视图代码。
 
 #### `product.json` 字段说明
 
-顶层字段：
+用 `from` 指定同级的基础产品。派生产品显式声明自己的 `schema_version` 和 `product`，业务字段只需写新增或修改的部分。下面的示例继承 `jytek`，并在原有字号末尾追加 36。
+
+```json
+{
+  "schema_version": 1,
+  "product": "jytek_large_font",
+  "from": "jytek",
+  "font_sizes.append": [36]
+}
+```
+
+对象按字段递归合并，普通字段和数组整体覆盖。`<字段>.append` 追加到已有的顶层数组，`null` 删除继承的字段。图片、音频、LFSD、`StringPool.csv` 和 `apps/home/home_cfg.c` 可以按相同相对路径覆盖或补充。左耳 ROMFS 采用继承链中最靠近当前产品的完整目录。
+
+派生产品可以用 `StringPool.append.csv` 增加文案，保留继承来的 `StringPool.csv`。追加文件使用相同的语言列，每条文案使用新的 `StringID`。
+
+除各清单必填的 `schema_version` 和 `product` 外，下表的必填项也可来自基础产品。
 
 | 字段 | 必填 | 含义 |
 | --- | --- | --- |
 | `schema_version` | 是 | 清单格式版本，目前只支持 `1`。 |
 | `product` | 是 | 产品名，必须与 `products/<product>/` 的目录名完全一致，只能包含字母、数字、下划线和连字符。 |
-| `status_bar_headset` | 否 | 是否启用状态栏耳机附件显示，默认为 `false`；启用后按左耳、右耳和双耳连接状态显示三态图。 |
+| `from` | 否 | 要继承的基础产品名。 |
+| `<字段>.append` | 否 | 追加到顶层数组的条目，例如 `apps.append`、`modules.append` 或 `font_sizes.append`。 |
+| `status_bar_headset` | 否 | 是否启用状态栏耳机附件显示，默认为 `false`。`classic` 状态栏按左耳、右耳和双耳连接状态显示三态图。 |
 | `bt_disconnect_policy` | 否 | 蓝牙待连接拦截范围：`global`（默认，全局遮罩）或 `app`（仅拦截声明 `requires_phone` 的 App）。与选择遮罩样式的 `system_bt_disconnect_overlay` 相互独立。 |
+| `requires_phone_apps` | 否 | 为指定的 `apps[].key` 添加 `requires_phone` 能力。派生产品可用它为继承来的 App 声明手机连接要求。 |
 | `home_view` | 否 | Home 菜单切换方式：省略、`1` 或 `"1"` 为静态切换，`2` 或 `"2"` 为图标滑动。仅 `jytek` 启用滑动，共用现有菜单、路由与引导逻辑。 |
 | `home_status_bar_position` | 否 | Home 状态栏位置：`bottom`（默认）或 `top`。 |
 | `home_guide_step2_mode` | 否 | Home 开机引导第二步演示 App 与语言栏：`translate`（默认，翻译双语言）、`transcribe`（转写单语言）或 `hidden`（翻译且隐藏语言栏）。 |

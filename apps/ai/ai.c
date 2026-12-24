@@ -17,8 +17,6 @@
 #include "system/system.h"
 #include "system/system_config_json.h"
 
-extern void rpmsgttf_cache_bitmap_enable(bool enable);
-
 /**
  * @brief AI 应用消息注册项。
  */
@@ -88,7 +86,7 @@ static bool ai_service_init(void) {
  * @return 无返回值。
  */
 static void ai_app_on_start(void) {
-    rpmsgttf_cache_bitmap_enable(true);
+    app_font_cache_enable(true);
 
     if (!ai_msg_register_once()) {
         floatair_assert(false, "app_msg_register failed");
@@ -111,7 +109,7 @@ static void ai_app_on_stop(void) {
     ai_msg_unregister_if_needed();
     ai_stt_clear();
     stt_service_deinit();
-    rpmsgttf_cache_bitmap_enable(false);
+    app_font_cache_enable(false);
 }
 
 static app_t s_ai_app = {

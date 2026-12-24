@@ -21,6 +21,7 @@
 #include "../../misc/lv_math.h"
 #include "../../misc/lv_bidi_private.h"
 #include "../../misc/lv_text_ap.h"
+#include "../../misc/lv_text_shape.h"
 #include "../../misc/lv_text_private.h"
 #include "../../stdlib/lv_sprintf.h"
 #include "../../stdlib/lv_string.h"
@@ -55,8 +56,7 @@ static char * lv_label_get_dot_tmp(lv_obj_t * label);
 static void lv_label_dot_tmp_free(lv_obj_t * label);
 static void set_ofs_x_anim(void * obj, int32_t v);
 static void set_ofs_y_anim(void * obj, int32_t v);
-static size_t get_text_length(const char * text);
-static void copy_text_to_label(lv_label_t * label, const char * text);
+static void set_label_text(lv_label_t * label, const char * text, bool take_ownership);
 static lv_text_flag_t get_label_flags(lv_label_t * label);
 static void calculate_x_coordinate(int32_t * x, const lv_text_align_t align, const char * txt,
                                    uint32_t length, const lv_font_t * font, int32_t letter_space, lv_area_t * txt_coords);
@@ -132,6 +132,27 @@ lv_obj_t * lv_label_create(lv_obj_t * parent)
  * Setter functions
  *====================*/
 
+void lv_label_enable_line_cache(lv_obj_t * obj)
+{
+    lv_label_t * label = (lv_label_t *)obj;
+    if(label->line_cache == NULL) label->line_cache = lv_malloc_zeroed(sizeof(*label->line_cache));
+}
+
+const lv_text_line_cache_t * lv_label_get_line_cache(lv_obj_t * obj, const lv_font_t * font,
+                                                     int32_t width, int32_t letter_space)
+{
+    lv_label_t * label = (lv_label_t *)obj;
+    const lv_text_line_cache_t * cache = label->line_cache;
+    if(label->long_mode != LV_LABEL_LONG_WRAP || label->static_txt || !cache || !cache->count ||
+       cache->font != font || cache->width != width || cache->letter_space != letter_space) return NULL;
+    return cache;
+}
+
+static void invalidate_line_cache(lv_label_t * label)
+{
+    if(label->line_cache) label->line_cache->count = 0;
+}
+
 void lv_label_set_text(lv_obj_t * obj, const char * text)
 {
     LV_ASSERT_OBJ(obj, MY_CLASS);
@@ -139,40 +160,7 @@ void lv_label_set_text(lv_obj_t * obj, const char * text)
 
     lv_obj_invalidate(obj);
 
-    /*If text is NULL then just refresh with the current text*/
-    if(text == NULL) text = label->text;
-
-    const size_t text_len = get_text_length(text);
-
-    /*If set its own text then reallocate it (maybe its size changed)*/
-    if(label->text == text && label->static_txt == 0) {
-        label->text = lv_realloc(label->text, text_len);
-        LV_ASSERT_MALLOC(label->text);
-        if(label->text == NULL) return;
-
-#if LV_USE_ARABIC_PERSIAN_CHARS
-        lv_text_ap_proc(label->text, label->text);
-#endif
-
-    }
-    else {
-        /*Free the old text*/
-        if(label->text != NULL && label->static_txt == 0) {
-            lv_free(label->text);
-            label->text = NULL;
-        }
-
-        label->text = lv_malloc(text_len);
-        LV_ASSERT_MALLOC(label->text);
-        if(label->text == NULL) return;
-
-        copy_text_to_label(label, text);
-
-        /*Now the text is dynamically allocated*/
-        label->static_txt = 0;
-    }
-
-    lv_label_refr_text(obj);
+    set_label_text(label, text ? text : label->text, false);
 }
 
 void lv_label_set_text_fmt(lv_obj_t * obj, const char * fmt, ...)
@@ -185,22 +173,16 @@ void lv_label_set_text_fmt(lv_obj_t * obj, const char * fmt, ...)
 
     /*If text is NULL then refresh*/
     if(fmt == NULL) {
+        invalidate_line_cache(label);
         lv_label_refr_text(obj);
         return;
     }
 
-    if(label->text != NULL && label->static_txt == 0) {
-        lv_free(label->text);
-        label->text = NULL;
-    }
-
     va_list args;
     va_start(args, fmt);
-    label->text = lv_text_set_text_vfmt(fmt, args);
+    char * text = lv_text_set_text_vfmt(fmt, args);
     va_end(args);
-    label->static_txt = 0; /*Now the text is dynamically allocated*/
-
-    lv_label_refr_text(obj);
+    if(text) set_label_text(label, text, true);
 }
 
 void lv_label_set_text_static(lv_obj_t * obj, const char * text)
@@ -208,6 +190,7 @@ void lv_label_set_text_static(lv_obj_t * obj, const char * text)
     LV_ASSERT_OBJ(obj, MY_CLASS);
     lv_label_t * label = (lv_label_t *)obj;
 
+    invalidate_line_cache(label);
     if(label->static_txt == 0 && label->text != NULL) {
         lv_free(label->text);
         label->text = NULL;
@@ -227,6 +210,7 @@ void lv_label_set_long_mode(lv_obj_t * obj, lv_label_long_mode_t long_mode)
 
     lv_label_t * label = (lv_label_t *)obj;
 
+    invalidate_line_cache(label);
     /*Delete the old animation (if exists)*/
     lv_anim_delete(obj, set_ofs_x_anim);
     lv_anim_delete(obj, set_ofs_y_anim);
@@ -662,6 +646,7 @@ void lv_label_cut_text(lv_obj_t * obj, uint32_t pos, uint32_t cnt)
     lv_obj_invalidate(obj);
 
     char * label_txt = lv_label_get_text(obj);
+    invalidate_line_cache(label);
     /*Delete the characters*/
     lv_text_cut(label_txt, pos, cnt);
 
@@ -680,6 +665,7 @@ static void lv_label_constructor(const lv_obj_class_t * class_p, lv_obj_t * obj)
 
     lv_label_t * label = (lv_label_t *)obj;
 
+    label->line_cache = NULL;
     label->text       = NULL;
     label->static_txt = 0;
     label->dot_end    = LV_LABEL_DOT_END_INV;
@@ -711,6 +697,7 @@ static void lv_label_destructor(const lv_obj_class_t * class_p, lv_obj_t * obj)
     LV_UNUSED(class_p);
     lv_label_t * label = (lv_label_t *)obj;
 
+    lv_free(label->line_cache);
     lv_label_dot_tmp_free(obj);
     if(!label->static_txt) lv_free(label->text);
     label->text = NULL;
@@ -728,6 +715,15 @@ static void lv_label_event(const lv_obj_class_t * class_p, lv_event_t * e)
     lv_obj_t * obj = lv_event_get_current_target(e);
 
     if((code == LV_EVENT_STYLE_CHANGED) || (code == LV_EVENT_SIZE_CHANGED)) {
+        if(code == LV_EVENT_SIZE_CHANGED) {
+            lv_label_t * label = (lv_label_t *)obj;
+            const lv_area_t * old = lv_event_get_param(e);
+            /* A content-sized label can resize as a result of its own
+             * measurement. Only a new wrapping width requires another pass. */
+            if(label->long_mode == LV_LABEL_LONG_CLIP ||
+               (label->long_mode == LV_LABEL_LONG_WRAP && old &&
+                lv_area_get_width(old) == lv_obj_get_width(obj))) return;
+        }
         /*Revert dots for proper refresh*/
         lv_label_revert_dots(obj);
         lv_label_refr_text(obj);
@@ -750,10 +746,14 @@ static void lv_label_event(const lv_obj_class_t * class_p, lv_event_t * e)
             lv_text_flag_t flag = LV_TEXT_FLAG_NONE;
             if(label->expand != 0) flag |= LV_TEXT_FLAG_EXPAND;
 
+            int32_t style_w = lv_obj_get_style_width(obj, LV_PART_MAIN);
             int32_t w = lv_obj_get_content_width(obj);
             int32_t max_w = lv_obj_get_style_max_width(obj, LV_PART_MAIN);
-            if(lv_obj_get_style_width(obj, LV_PART_MAIN) == LV_SIZE_CONTENT && !obj->w_layout) w = LV_COORD_MAX;
-            else w = lv_obj_get_content_width(obj);
+            if(style_w == LV_SIZE_CONTENT && !obj->w_layout) w = LV_COORD_MAX;
+            /* During the first layout the requested width may not yet be
+             * applied. SIZE_CHANGED will request the real height. */
+            else if(label->long_mode == LV_LABEL_LONG_WRAP && w <= 0 && style_w > 0 &&
+                    style_w != LV_SIZE_CONTENT && !obj->w_layout) return;
 
             if(max_w != LV_COORD_MAX) {
                 const int32_t space_hor = lv_obj_get_style_space_left(obj, LV_PART_MAIN) +
@@ -762,7 +762,8 @@ static void lv_label_event(const lv_obj_class_t * class_p, lv_event_t * e)
             }
             w = LV_MIN(w, max_w);
 
-            lv_text_get_size(&label->size_cache, label->text, font, letter_space, line_space, w, flag);
+            lv_text_get_size_with_line_cache(&label->size_cache, label->text, font, letter_space, line_space, w, flag,
+                                             label->long_mode == LV_LABEL_LONG_WRAP && !label->static_txt ? label->line_cache : NULL);
             label->invalid_size_cache = false;
         }
 
@@ -799,6 +800,15 @@ static void draw_main(lv_event_t * e)
 
     label_draw_dsc.flag = flag;
     lv_obj_init_draw_label_dsc(obj, LV_PART_MAIN, &label_draw_dsc);
+    if(flag == LV_TEXT_FLAG_NONE) {
+        const lv_text_line_cache_t * cache = lv_label_get_line_cache(obj, label_draw_dsc.font,
+                                                                     lv_area_get_width(&txt_coords),
+                                                                     label_draw_dsc.letter_space);
+        if(cache) {
+            label_draw_dsc.line_ends = cache->ends;
+            label_draw_dsc.line_count = cache->count;
+        }
+    }
     lv_bidi_calculate_align(&label_draw_dsc.align, &label_draw_dsc.bidi_dir, label->text);
 
     label_draw_dsc.sel_start = lv_label_get_text_selection_start(obj);
@@ -908,6 +918,16 @@ static void lv_label_refr_text(lv_obj_t * obj)
 #endif
     label->invalid_size_cache = true;
 
+    /* WRAP and CLIP only need the size at layout time. Measuring here can
+     * shape each cluster separately before a percentage width is resolved.
+     * Keep the eager pass for labels that explicitly request line offsets. */
+    if(label->long_mode == LV_LABEL_LONG_CLIP ||
+       (label->long_mode == LV_LABEL_LONG_WRAP && !label->line_cache)) {
+        lv_obj_refresh_self_size(obj);
+        lv_obj_invalidate(obj);
+        return;
+    }
+
     lv_area_t txt_coords;
     lv_obj_get_content_coords(obj, &txt_coords);
     int32_t max_w         = lv_area_get_width(&txt_coords);
@@ -919,7 +939,8 @@ static void lv_label_refr_text(lv_obj_t * obj)
     lv_point_t size;
     lv_text_flag_t flag = get_label_flags(label);
 
-    lv_text_get_size(&size, label->text, font, letter_space, line_space, max_w, flag);
+    lv_text_get_size_with_line_cache(&size, label->text, font, letter_space, line_space, max_w, flag,
+                                     label->long_mode == LV_LABEL_LONG_WRAP && !label->static_txt ? label->line_cache : NULL);
 
     lv_obj_refresh_self_size(obj);
 
@@ -1174,9 +1195,6 @@ static void lv_label_refr_text(lv_obj_t * obj)
             }
         }
     }
-    else if(label->long_mode == LV_LABEL_LONG_CLIP) {
-        /*Do nothing*/
-    }
 
     lv_obj_invalidate(obj);
 }
@@ -1282,25 +1300,32 @@ static void set_ofs_y_anim(void * obj, int32_t v)
     lv_obj_invalidate(obj);
 }
 
-static size_t get_text_length(const char * text)
+static void set_label_text(lv_label_t * label, const char * text, bool take_ownership)
 {
-    size_t len = 0;
+    if(text == NULL) return;
+    char * stored;
 #if LV_USE_ARABIC_PERSIAN_CHARS
-    len = lv_text_ap_calc_bytes_count(text);
-#else
-    len = lv_strlen(text) + 1;
+    const lv_font_t * font = lv_obj_get_style_text_font((lv_obj_t *)label, LV_PART_MAIN);
+    /* HarfBuzz needs the original characters for joining, advances and byte clusters. */
+    if(!lv_text_shape_font_available(font)) {
+        stored = lv_malloc(lv_text_ap_calc_bytes_count(text));
+        if(stored) lv_text_ap_proc(text, stored);
+        if(take_ownership) lv_free((void *)text);
+    }
+    else
 #endif
-
-    return len;
-}
-
-static void copy_text_to_label(lv_label_t * label, const char * text)
-{
-#if LV_USE_ARABIC_PERSIAN_CHARS
-    lv_text_ap_proc(text, label->text);
-#else
-    lv_strcpy(label->text, text);
-#endif
+    if(take_ownership || (text == label->text && !label->static_txt)) {
+        stored = (char *)text;
+    }
+    else {
+        stored = lv_strdup(text);
+    }
+    if(!stored) return;
+    if(!label->static_txt && label->text != stored) lv_free(label->text);
+    label->text = stored;
+    label->static_txt = 0;
+    invalidate_line_cache(label);
+    lv_label_refr_text((lv_obj_t *)label);
 }
 
 static lv_text_flag_t get_label_flags(lv_label_t * label)

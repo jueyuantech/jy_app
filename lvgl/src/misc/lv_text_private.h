@@ -28,6 +28,20 @@ extern "C" {
  * GLOBAL PROTOTYPES
  **********************/
 
+/* Byte offsets after each wrapped line, relative to the start of the label text.
+ * Lines beyond the small visible window still use normal wrapping. */
+typedef struct {
+    const lv_font_t * font;
+    int32_t width;
+    int32_t letter_space;
+    uint32_t count;
+    uint32_t ends[32];
+} lv_text_line_cache_t;
+
+void lv_text_get_size_with_line_cache(lv_point_t * size, const char * text, const lv_font_t * font,
+                                      int32_t letter_space, int32_t line_space, int32_t max_width,
+                                      lv_text_flag_t flag, lv_text_line_cache_t * cache);
+
 /**
  * Get the next line of text. Check line length and break chars too.
  * @param txt a '\0' terminated string

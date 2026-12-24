@@ -54,6 +54,8 @@ typedef struct {
      * 0: `text` is const and it's pointer will be valid during rendering.*/
     uint8_t text_local : 1;
     lv_draw_label_hint_t * hint;
+    const uint32_t * line_ends; /**< Precomputed line ends for this text and wrap width. */
+    uint32_t line_count;
 } lv_draw_label_dsc_t;
 
 /**

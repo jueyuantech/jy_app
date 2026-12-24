@@ -11,10 +11,17 @@
  * @date 2026-10-16
  */
 #include "bitmap_font.h"
+#include "lvgl/src/misc/lv_text_shape.h"
 
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <hb-ot.h>
+#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
+#include "rpmsgttf_client.h"
+#endif
+#define BITMAP_GID_BASE 0x110000u
 
 #include "app_def.h"
 #include "floatair_dbg.h"
@@ -48,11 +55,15 @@ typedef struct __attribute__((packed)) {
     uint8_t line_height;    /**< 基准字号下行高 (像素) */
     uint8_t base_line;      /**< 基准字号下基线距底部 (像素) */
     uint32_t glyph_count;   /**< 字形数量 */
-    uint8_t reserved[19];  /**< 文件格式保留字段。 */
+    uint8_t reserved[3];
+    uint8_t layout_magic[4];
+    uint32_t layout_offset;
+    uint32_t layout_size;
+    uint8_t padding[4];  /**< 文件格式保留字段。 */
 } bitmap_font_header_t;
 
 typedef struct __attribute__((packed)) {
-    uint32_t unicode;       /**< Unicode 码点 */
+    uint32_t unicode;       /**< Unicode 码点或 BITMAP_GID_BASE + glyph ID。 */
     uint32_t adv_w;         /**< advance width (基准字号, 像素) */
     uint16_t box_w;         /**< 包围盒宽度 */
     uint16_t box_h;         /**< 包围盒高度 */
@@ -89,14 +100,14 @@ _Static_assert(sizeof(bitmap_glyph_entry_t) == BITMAP_FONT_GLYPH_ENTRY_SIZE,
 
 /** @brief 只保存ROMFS描述表位置，字号无关；index_plus_one为0表示空槽。 */
 typedef struct {
-    uint32_t unicode;        /**< 完整码点用于消除哈希冲突。 */
+    uint32_t unicode;        /**< 完整字形索引键，用于区分哈希冲突。 */
     uint32_t index_plus_one; /**< 表索引加一，UINT32_MAX表示已确认缺字。 */
 } bitmap_glyph_lookup_t;
 
 
 /** @brief 字号相关的最终字形度量，不保存原始点阵或LVGL绘制资源。 */
 typedef struct {
-    uint32_t unicode;        /**< 完整码点键。 */
+    uint32_t unicode;        /**< 描述表中的字形索引键。 */
     int32_t target_size;     /**< 目标字号键，不跨字号复用度量。 */
     uint32_t index_plus_one; /**< ROMFS表索引加一；0为空，UINT32_MAX为缺字。 */
     uint16_t adv_w;          /**< 缩放后的前进宽度。 */
@@ -116,6 +127,7 @@ typedef struct {
     const uint8_t *mapped;                    /**< ROMFS 文件只读起始地址。 */
     uint32_t mapped_size;                     /**< 映射文件长度，供边界检查。 */
     bitmap_font_header_t header;              /**< 校验后的文件头。 */
+    hb_face_t *shape_face;
     int ref_count;                           /**< 使用当前映射的字体数量。 */
     bitmap_glyph_metric_t metrics[GLYPH_METRIC_SLOTS]; /**< 同一映射各字号共享的固定小型度量表。 */
     bitmap_glyph_lookup_t lookup[GLYPH_LOOKUP_SLOTS]; /**< 固定大小、随映射生命周期清空。 */
@@ -132,6 +144,7 @@ typedef struct bitmap_font_dsc {
     uint32_t magic;
     bitmap_font_data_t *data;        /**< 共享字库数据 */
     int32_t target_size;             /**< 目标字号 */
+    hb_font_t *shape_font;
     bitmap_font_algo_t algo;
     bitmap_font_accel_t accel;
 } bitmap_font_dsc_t;
@@ -694,7 +707,7 @@ static scale_fn_t scale_dispatch(bitmap_font_algo_t algo, bitmap_font_accel_t ac
 /**
  * @brief 复用固定小表中的字形定位；未命中时在ROMFS描述表二分查找。
  * @param[in] fd 已校验且保持有效的字库映射。
- * @param[in] unicode Unicode 码点。
+ * @param[in] unicode 描述表索引键，取 Unicode 码点或 BITMAP_GID_BASE + glyph ID。
  * @param[out] out_entry 找到的字形描述，使用复制避免未对齐访问。
  * @param[out] out_index 映射描述表中的索引，供位图回调直接定位。
  * @return 找到返回 true，否则返回 false。
@@ -775,8 +788,8 @@ static bool bitmap_font_get_glyph_dsc_cb(const lv_font_t *font, lv_font_glyph_ds
         metric->adv_w = (uint16_t)((ge.adv_w * target + base / 2) / base);
         metric->box_w = (uint16_t)((ge.box_w * target + base / 2) / base);
         metric->box_h = (uint16_t)((ge.box_h * target + base / 2) / base);
-        metric->ofs_x = (int16_t)((ge.ofs_x * target + base / 2) / base);
-        metric->ofs_y = (int16_t)((ge.ofs_y * target + base / 2) / base);
+        metric->ofs_x = (int16_t)((ge.ofs_x * target + (ge.ofs_x < 0 ? -base : base) / 2) / base);
+        metric->ofs_y = (int16_t)((ge.ofs_y * target + (ge.ofs_y < 0 ? -base : base) / 2) / base);
     }
     dsc_out->resolved_font = font;
     dsc_out->adv_w = metric->adv_w;
@@ -901,6 +914,18 @@ static bitmap_font_data_t *bitmap_font_data_acquire(const char *path)
         return NULL;
     }
 
+    if (memcmp(fd->header.layout_magic, "SHAP", 4) == 0) {
+        uint32_t offset = fd->header.layout_offset;
+        uint32_t length = fd->header.layout_size;
+        if (offset >= BITMAP_FONT_HEADER_SIZE + fd->header.glyph_count * BITMAP_FONT_GLYPH_ENTRY_SIZE &&
+            !(offset & 3u) && offset <= fd->mapped_size && length <= fd->mapped_size - offset && length) {
+            hb_blob_t *blob = hb_blob_create((const char *)fd->mapped + offset, length,
+                                             HB_MEMORY_MODE_READONLY, NULL, NULL);
+            fd->shape_face = hb_face_create_or_fail(blob, 0);
+            hb_blob_destroy(blob);
+        }
+        if (!fd->shape_face) floatair_err("invalid bitmap shaping tables: %s", path);
+    }
     fd->ref_count = 1;
     g_shared_data = fd;
 
@@ -917,6 +942,8 @@ static void bitmap_font_data_release(bitmap_font_data_t *fd)
     fd->ref_count--;
     if (fd->ref_count > 0) return;
 
+    hb_face_destroy(fd->shape_face);
+    fd->shape_face = NULL;
     if (fd->file) floatair_fs_close(fd->file);
     fd->file = NULL;
     fd->mapped = NULL;
@@ -928,6 +955,21 @@ static void bitmap_font_data_release(bitmap_font_data_t *fd)
 /* ------------------------------------------------------------------ */
 /*  对外接口                                                            */
 /* ------------------------------------------------------------------ */
+
+static bool bitmap_font_get_glyph_dsc_by_gid(const lv_font_t *font, lv_font_glyph_dsc_t *out,
+                                             uint32_t gid, int32_t advance_override);
+static hb_font_t *bitmap_font_reference_hb_font(const lv_font_t *font);
+
+static const lv_font_shaping_t bitmap_font_shaping_ops = {
+    .reference_font = bitmap_font_reference_hb_font,
+    .get_glyph_dsc = bitmap_font_get_glyph_dsc_by_gid,
+#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
+    .cache_get = rpmsgttf_shape_cache_get,
+    .cache_put = rpmsgttf_shape_cache_put,
+    .max_bytes = RPMSGTTF_SHAPE_MAX_BYTES,
+    .max_glyphs = RPMSGTTF_SHAPE_MAX_GLYPHS,
+#endif
+};
 
 lv_font_t *bitmap_font_create_file(const char *path, int32_t font_size)
 {
@@ -968,6 +1010,7 @@ lv_font_t *bitmap_font_create_file(const char *path, int32_t font_size)
     int32_t target = font_size;
     font->line_height = (int32_t)((fd->header.line_height * target + base / 2) / base);
     font->base_line   = (int32_t)((fd->header.base_line   * target + base / 2) / base);
+    if (fd->shape_face) font->shaping = &bitmap_font_shaping_ops;
     font->get_glyph_dsc = bitmap_font_get_glyph_dsc_cb;
     font->get_glyph_bitmap = bitmap_font_get_glyph_bitmap_cb;
     font->dsc = dsc;
@@ -986,6 +1029,10 @@ void bitmap_font_destroy(lv_font_t *font)
     if (!font) return;
     bitmap_font_dsc_t *dsc = (bitmap_font_dsc_t *)font->dsc;
     if (dsc && dsc->magic == BITMAP_FONT_MAGIC_DSC) {
+#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
+        rpmsgttf_shape_cache_clear(font);
+#endif
+        hb_font_destroy(dsc->shape_font);
         bitmap_font_data_release(dsc->data);
         free(dsc);
     }
@@ -997,6 +1044,61 @@ bool bitmap_font_is_font(const lv_font_t *font)
     if (!font || !font->dsc) return false;
     bitmap_font_dsc_t *dsc = (bitmap_font_dsc_t *)font->dsc;
     return dsc->magic == BITMAP_FONT_MAGIC_DSC;
+}
+
+static bool bitmap_font_has_shaping(const lv_font_t *font)
+{
+    return bitmap_font_is_font(font) && ((bitmap_font_dsc_t *)font->dsc)->data->shape_face;
+}
+
+static bool bitmap_font_get_glyph_dsc_by_gid(const lv_font_t *font, lv_font_glyph_dsc_t *out,
+                                      uint32_t gid, int32_t advance_override)
+{
+    if (!out || !bitmap_font_has_shaping(font) || !gid || gid > UINT16_MAX) return false;
+    if (!bitmap_font_get_glyph_dsc_cb(font, out, BITMAP_GID_BASE + gid, 0)) return false;
+    if (advance_override >= 0) out->adv_w = LV_MIN(advance_override, UINT16_MAX);
+    return true;
+}
+
+static hb_bool_t bitmap_font_hb_extents(hb_font_t *hb_font, void *font_data,
+                                         hb_codepoint_t gid, hb_glyph_extents_t *extents,
+                                         void *user_data)
+{
+    LV_UNUSED(hb_font);
+    LV_UNUSED(user_data);
+    lv_font_glyph_dsc_t glyph;
+    if (!bitmap_font_get_glyph_dsc_by_gid(font_data, &glyph, gid, -1)) return false;
+    extents->x_bearing = glyph.ofs_x * 64;
+    extents->y_bearing = (glyph.box_h + glyph.ofs_y) * 64;
+    extents->width = glyph.box_w * 64;
+    extents->height = -(int32_t)glyph.box_h * 64;
+    return true;
+}
+
+static hb_font_t *bitmap_font_reference_hb_font(const lv_font_t *font)
+{
+    if (!bitmap_font_has_shaping(font)) return NULL;
+    bitmap_font_dsc_t *dsc = (bitmap_font_dsc_t *)font->dsc;
+    if (!dsc->shape_font) {
+        if (dsc->target_size > INT32_MAX / 64) return NULL;
+        hb_font_t *parent = hb_font_create(dsc->data->shape_face);
+        if (parent == hb_font_get_empty()) return NULL;
+        hb_ot_font_set_funcs(parent);
+        hb_font_set_scale(parent, dsc->target_size * 64, dsc->target_size * 64);
+        hb_font_t *child = hb_font_create_sub_font(parent);
+        hb_font_destroy(parent);
+        if (child == hb_font_get_empty()) return NULL;
+        hb_font_funcs_t *funcs = hb_font_funcs_create();
+        if (funcs == hb_font_funcs_get_empty()) {
+            hb_font_destroy(child);
+            return NULL;
+        }
+        hb_font_funcs_set_glyph_extents_func(funcs, bitmap_font_hb_extents, NULL, NULL);
+        hb_font_set_funcs(child, funcs, (void *)font, NULL);
+        hb_font_funcs_destroy(funcs);
+        dsc->shape_font = child;
+    }
+    return hb_font_reference(dsc->shape_font);
 }
 
 bool bitmap_font_set_algo(lv_font_t *font, bitmap_font_algo_t algo)

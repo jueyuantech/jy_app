@@ -717,10 +717,14 @@ const char* system_get_blename(void);
  */
 const char* system_get_fwver(void);
 /**
- * @brief 获取当前 ROMFS 系统字库的 MD5 摘要。
+ * @brief 获取系统字库源 TTF 的 MD5 摘要（点阵产品也返回转换前 TTF 的摘要）。
  * @return 成功时返回 32 位小写十六进制摘要，读取或校验失败时返回空字符串。
  */
 const char* system_get_font_md5(void);
+/** @brief 获取系统字体后端，返回 "bitmap" 或 "ttf"。 */
+const char* system_get_font_type(void);
+/** @brief 点阵返回生成基准字号；TTF 返回 0。 */
+uint32_t system_get_font_base_size(void);
 /**
  * @brief 获取底层系统版本号。
  * @return 返回底层系统版本字符串。

@@ -20,9 +20,6 @@
 #include "common/app_framework/app_router.h"
 #include "common/app_framework/app_stereo.h"
 #include "common/product_app.h"
-#if defined(APP_NAME_FACTORY)
-#include "factory/factory.h"
-#endif
 #include "system/popups/notify/notify.h"
 #include "common/widgets/toast.h"
 #include "system/popups/assistant/assistant.h"
@@ -30,7 +27,7 @@
 #include "app_lcd.h"
 #include "app_def.h"
 #include "sys_adapter.h"
-#include "ui_res.h"
+#include "screen_off_image.h"
 
 #include <inttypes.h>
 #include <time.h>
@@ -92,11 +89,6 @@ bool system_ui_send_progress_hint(const system_progress_hint_param_t* param) {
  * @return `true` 表示允许显示断连遮罩，`false` 表示当前应让前置流程独占页面。
  */
 static bool system_bt_disconnect_overlay_should_show(void) {
-#if defined(APP_NAME_FACTORY)
-    if (factory_aging_is_enabled()) {
-        return false;
-    }
-#endif
     const char* app_name = assistant_is_open()
                                ? product_app_role_name(PRODUCT_APP_ROLE_ASSISTANT)
                                : app_manager_current_name();
@@ -599,7 +591,7 @@ bool system_ui_render_screen_off_frame(void) {
     lv_obj_align(frame, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_set_style_bg_color(frame, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_image_src(frame, UI_RES_IMAGE_PROCESSING, LV_PART_MAIN);
+    lv_obj_set_style_bg_image_src(frame, &screen_off_image, LV_PART_MAIN);
     lv_obj_set_style_bg_image_opa(frame, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_image_tiled(frame, false, LV_PART_MAIN);
     lv_obj_clear_flag(frame, LV_OBJ_FLAG_SCROLLABLE);

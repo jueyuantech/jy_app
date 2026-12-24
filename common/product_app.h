@@ -40,6 +40,7 @@ typedef enum {
 typedef enum {
     PRODUCT_APP_HOME_ACTION_SET_VIEW = 0,      ///< 切换到 App 对应页面。
     PRODUCT_APP_HOME_ACTION_OPEN_ASSISTANT,    ///< 在当前页面打开 Assistant 弹层。
+    PRODUCT_APP_HOME_ACTION_LAUNCH_PHONE_APP,
 } product_app_home_action_t;
 
 /**

@@ -31,6 +31,8 @@ ROMFS_BIN = Path("./nuttx_romfs.bin")
 LEFT_ROMFS_DIR = REPO_ROOT / "left_romfs"
 LEFT_ROMFS_BIN = Path("./nuttx_lromfs.bin")
 JYTC_LFSD_DEFAULT_DIR = Path("lfsd")
+MFI_PROFILE_NAME = "mfi_profile.bin"
+MFI_DISABLED_PROFILE = b"MFI0"
 ROMFS_SIZE = 16 * 1024 * 1024  # 0x1000000
 LEFT_ROMFS_SIZE = 1 * 1024 * 1024  # 0x100000
 LFSC_SIZE = 2 * 1024 * 1024
@@ -545,6 +547,8 @@ def create_filesystem(
         lfsc_source_dir = staging_dir / "lfsc"
         lfsd_source_dir.mkdir(parents=True, exist_ok=True)
         copy_tree_contents(LFSC_DIR, lfsc_source_dir)
+        (lfsc_source_dir / MFI_PROFILE_NAME).write_bytes(MFI_DISABLED_PROFILE)
+        (lfsc_source_dir / "mfi_debug_echo").unlink(missing_ok=True)
         lfsd_default_dir = lfsc_source_dir / JYTC_LFSD_DEFAULT_DIR
         if lfsd_default_dir.is_dir():
             shutil.rmtree(lfsd_default_dir)

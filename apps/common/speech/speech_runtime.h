@@ -21,6 +21,7 @@ typedef struct {
     uint32_t msg_id;               ///< 消息 ID。
     const char* exit_message_key;  ///< 退出确认文案键。
     bool stt_icons;                ///< 是否显示固定的左右角色图标。
+    bool forward_swipe_next_page;  ///< 是否将镜腿前滑映射为下一页、后滑映射为上一页。
 } speech_app_profile_t;
 
 /**

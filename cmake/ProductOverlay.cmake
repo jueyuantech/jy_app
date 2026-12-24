@@ -26,78 +26,44 @@ function(jy_app_apply_product_overlay)
 endfunction()
 
 function(jy_app_configure_product_sync target_name)
-    set(_product_dir "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}")
-    set(_product_lfsd_dir "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}/lfsd")
-    set(_product_images_dir "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}/images")
-    set(_product_audio_dir "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}/audio")
     set(_sync_stamp "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_product_sync.stamp")
-
-    if(NOT IS_DIRECTORY "${_product_dir}")
-        message(FATAL_ERROR "Product directory not found: ${_product_dir}")
-    elseif(NOT IS_DIRECTORY "${_product_lfsd_dir}")
-        message(FATAL_ERROR "Product LFSD directory not found: ${_product_lfsd_dir}")
-    elseif(NOT IS_DIRECTORY "${_product_images_dir}")
-        message(FATAL_ERROR "Product images directory not found: ${_product_images_dir}")
-    elseif(NOT IS_DIRECTORY "${_product_audio_dir}")
-        message(FATAL_ERROR "Product audio directory not found: ${_product_audio_dir}")
-    endif()
-
-    file(GLOB_RECURSE _product_lfsd_relative_files
-        CONFIGURE_DEPENDS
-        LIST_DIRECTORIES false
-        RELATIVE "${_product_lfsd_dir}"
-        "${_product_lfsd_dir}/*"
-    )
-    file(GLOB_RECURSE _product_image_relative_files
-        CONFIGURE_DEPENDS
-        LIST_DIRECTORIES false
-        RELATIVE "${_product_images_dir}"
-        "${_product_images_dir}/*"
-    )
-    file(GLOB_RECURSE _product_audio_relative_files
-        CONFIGURE_DEPENDS
-        LIST_DIRECTORIES false
-        RELATIVE "${_product_audio_dir}"
-        "${_product_audio_dir}/*"
-    )
-    set(_product_lfsd_files)
-    set(_root_lfsd_files)
-    foreach(_relative_file IN LISTS _product_lfsd_relative_files)
-        list(APPEND _product_lfsd_files "${_product_lfsd_dir}/${_relative_file}")
-        list(APPEND _root_lfsd_files "${PROJECT_ROOT}/lfsd/${_relative_file}")
+    set(_product_files)
+    set(_root_files)
+    foreach(_product_dir IN LISTS PRODUCT_RESOURCE_DIRS)
+        file(GLOB _overlays CONFIGURE_DEPENDS LIST_DIRECTORIES false
+            "${_product_dir}/StringPool.csv" "${_product_dir}/StringPool.append.csv"
+            "${_product_dir}/apps/home/home_cfg.c"
+        )
+        list(APPEND _product_files ${_overlays})
+        foreach(_destination IN ITEMS "lfsd" "lfsc/system/images" "lfsc/system/audio")
+            get_filename_component(_tree "${_destination}" NAME)
+            set(_source "${_product_dir}/${_tree}")
+            file(GLOB_RECURSE _relative_files CONFIGURE_DEPENDS LIST_DIRECTORIES false
+                RELATIVE "${_source}" "${_source}/*"
+            )
+            foreach(_relative IN LISTS _relative_files)
+                list(APPEND _product_files "${_source}/${_relative}")
+                list(APPEND _root_files "${PROJECT_ROOT}/${_destination}/${_relative}")
+            endforeach()
+        endforeach()
     endforeach()
-    set(_product_image_files)
-    set(_root_image_files)
-    foreach(_relative_file IN LISTS _product_image_relative_files)
-        list(APPEND _product_image_files "${_product_images_dir}/${_relative_file}")
-        list(APPEND _root_image_files "${PROJECT_ROOT}/lfsc/system/images/${_relative_file}")
-    endforeach()
-    set(_product_audio_files)
-    set(_root_audio_files)
-    foreach(_relative_file IN LISTS _product_audio_relative_files)
-        list(APPEND _product_audio_files "${_product_audio_dir}/${_relative_file}")
-        list(APPEND _root_audio_files "${PROJECT_ROOT}/lfsc/system/audio/${_relative_file}")
-    endforeach()
+    list(REMOVE_DUPLICATES _root_files)
     add_custom_command(
         OUTPUT "${_sync_stamp}"
         BYPRODUCTS
             "${PROJECT_ROOT}/ui.res.json"
             "${PROJECT_ROOT}/StringPool.csv"
             "${PROJECT_ROOT}/apps/home/home_cfg.c"
-            ${_root_lfsd_files}
-            ${_root_image_files}
-            ${_root_audio_files}
+            ${_root_files}
         COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_ROOT}/scripts/product_sync.py"
                 "${JY_APP_PRODUCT}"
         COMMAND ${CMAKE_COMMAND} -E touch "${_sync_stamp}"
         DEPENDS
             "${PROJECT_ROOT}/scripts/product_sync.py"
-            "${_product_dir}/StringPool.csv"
-            "${_product_dir}/apps/home/home_cfg.c"
-            ${_product_lfsd_files}
-            ${_product_image_files}
-            ${_product_audio_files}
+            "${PROJECT_ROOT}/scripts/product_manifest.py"
+            ${PRODUCT_MANIFEST_INPUTS}
+            ${_product_files}
         WORKING_DIRECTORY "${PROJECT_ROOT}"
         COMMENT "Syncing ${JY_APP_PRODUCT} product resources"
         VERBATIM
@@ -108,14 +74,20 @@ function(jy_app_configure_product_sync target_name)
 endfunction()
 
 function(jy_app_resolve_left_romfs output_var)
-    set(_product_left_romfs "${PROJECT_ROOT}/products/${JY_APP_PRODUCT}/left_romfs")
-    if(IS_DIRECTORY "${_product_left_romfs}")
-        set(_selected_left_romfs "${_product_left_romfs}")
-        set(_left_romfs_source "product override")
-    else()
-        set(_selected_left_romfs "${PROJECT_ROOT}/left_romfs")
-        set(_left_romfs_source "repository default")
-    endif()
+    set(_selected_left_romfs "${PROJECT_ROOT}/left_romfs")
+    set(_left_romfs_source "repository default")
+    set(_product_dirs ${PRODUCT_RESOURCE_DIRS})
+    list(REVERSE _product_dirs)
+    foreach(_product_dir IN LISTS _product_dirs)
+        file(GLOB _product_left_romfs CONFIGURE_DEPENDS LIST_DIRECTORIES true
+            "${_product_dir}/left_romfs"
+        )
+        if(IS_DIRECTORY "${_product_left_romfs}")
+            set(_selected_left_romfs "${_product_left_romfs}")
+            set(_left_romfs_source "product override")
+            break()
+        endif()
+    endforeach()
 
     message(STATUS
         "Selected left ROMFS (${_left_romfs_source}): ${_selected_left_romfs}")

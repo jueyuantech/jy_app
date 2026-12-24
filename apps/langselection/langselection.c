@@ -206,6 +206,30 @@ static int find_lang_index_by_curlang(const char* curlang) {
     return 0;
 }
 
+static void set_lang_notice_text(const char* text) {
+    const lv_font_t* font = s_font_s;
+    lv_point_t text_size;
+    uint32_t size = get_system_font_size();
+
+    lv_obj_update_layout(s_setting_notice);
+    const int32_t width = lv_obj_get_content_width(s_setting_notice);
+    const int32_t height = lv_obj_get_content_height(s_setting_notice);
+    const int32_t letter_space = lv_obj_get_style_text_letter_space(s_setting_notice, LV_PART_MAIN);
+    const int32_t line_space = lv_obj_get_style_text_line_space(s_setting_notice, LV_PART_MAIN);
+
+    while (width > 0 && height > 0 &&
+           get_font_text_size(font, &text_size, text, letter_space, line_space, width) &&
+           text_size.y > height && size > APP_FONT_SIZE_MIN) {
+        const lv_font_t* smaller = get_font_by_size(--size);
+        if (smaller != NULL) {
+            font = smaller;
+        }
+    }
+
+    obj_set_text_font(s_setting_notice, font);
+    lv_label_set_text(s_setting_notice, text);
+}
+
 static void update_lang_notice(void) {
     if (!s_setting_notice || s_lang_count <= 0) {
         return;
@@ -213,7 +237,7 @@ static void update_lang_notice(void) {
     const char* i18n_dir = floatair_fs_get_system_i18n_path();
     char* str = i18n_get_single_string(i18n_dir, s_lang_codes[s_current_selected], "SETTING_NOTICE");
     if (str) {
-        lv_label_set_text(s_setting_notice, str);
+        set_lang_notice_text(str);
         free(str);
     }
 }
@@ -341,9 +365,8 @@ static void langselection_page_create(lv_obj_t* root, const app_page_data_t* dat
     lv_obj_set_style_text_color(s_setting_notice, lv_color_white(), 0);
     lv_obj_set_style_text_align(s_setting_notice, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_color(s_setting_notice, lv_color_black(), 0);
-    obj_set_text_font(s_setting_notice, s_font_s);
     lv_label_set_long_mode(s_setting_notice, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(s_setting_notice, app_get_str("SETTING_NOTICE"));
+    set_lang_notice_text(app_get_str("SETTING_NOTICE"));
 
     update_lang_notice();
 #ifdef UI_RES_IMAGE_GUIDE_LANGUAGE

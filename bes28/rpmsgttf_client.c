@@ -1,9 +1,6 @@
 /**
  * @file rpmsgttf_client.c
- * @brief LVGL 字体适配：字形在 M55 本地绘制，复杂文本交给 AP 排版
- *
- * 普通文本的度量、轮廓、栅格化及缓存均由 M55 的本地字体服务负责。
- * 复杂文本仅将 UTF-8 与字体身份交给 AP，按返回的 glyph ID 在 M55 绘制。
+ * @brief M55 字体适配。应用排版，OS 按 glyph ID 生成位图。
  */
 
 #include "rpmsgttf_client.h"
@@ -17,7 +14,15 @@
 #include <stdint.h>
 #include <inttypes.h>
 #include <limits.h>
-#include <errno.h>
+#include "floatair_fs.h"
+#include "hb-ot.h"
+#include <sys/queue.h>
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "lvgl/src/libs/tiny_ttf/stb_truetype_htcw.h"
+#pragma GCC diagnostic pop
 
 /* Include LVGL internals for draw_buf and cache types */
 #include "lvgl/src/draw/lv_draw_buf.h"
@@ -35,6 +40,18 @@ extern int  rpmsgttf_get_glyph_bmp(int font_id, uint32_t glyph_index,
                                     struct rpmsgttf_glyph_bmp_resp_s* out);
 extern void rpmsgttf_release_glyph(int font_id, uint32_t pool_slot);
 
+/* 同一路径的所有字体对象共享一份字库，首次需要复杂排版时才映射。 */
+typedef struct shape_source {
+    TAILQ_ENTRY(shape_source) link;
+    size_t refs;
+    hb_blob_t *blob;
+    hb_face_t *face;
+    stbtt_fontinfo info;
+    char path[];
+} shape_source_t;
+
+static TAILQ_HEAD(shape_sources, shape_source) shape_sources = TAILQ_HEAD_INITIALIZER(shape_sources);
+
 /* Font descriptor */
 typedef struct {
     uint32_t magic;     ///< RPMSG TTF 私有描述符标识。
@@ -47,6 +64,9 @@ typedef struct {
     lv_draw_buf_t bitmap_wrapper;
     uint32_t      current_pool_slot;
     uint8_t       wrapper_in_use;
+    shape_source_t *source;
+    hb_font_t *shape_font;
+    float shape_scale;
 } rpmsgttf_font_desc_t;
 
 #define RPMSGTTF_DESC_MAGIC 0x52545446u
@@ -63,11 +83,6 @@ static rpmsgttf_font_desc_t* rpmsgttf_get_desc(const lv_font_t* font)
     }
 
     return dsc;
-}
-
-bool rpmsgttf_is_font(const lv_font_t* font)
-{
-    return rpmsgttf_get_desc(font) != NULL;
 }
 
 /* LVGL callbacks */
@@ -122,31 +137,202 @@ static bool rpmsgttf_get_glyph_dsc_cb(const lv_font_t* font,
     return true;
 }
 
-/** 功能：按 AP 返回的字形编号复用 M55 的描述与缓存；参数：字体、输出、编号、步进；返回：成功与否。 */
-bool rpmsgttf_get_glyph_dsc_by_gid(const lv_font_t* font, lv_font_glyph_dsc_t* out,
-                                  uint32_t glyph_id, int32_t advance_override)
+#define SHAPE_CACHE_BYTES (24u * 1024u)
+
+struct shape_entry {
+    TAILQ_ENTRY(shape_entry) link;
+    const lv_font_t *font;
+    lv_base_dir_t dir;
+    uint32_t length;
+    uint32_t count;
+    int32_t width;
+    lv_text_shape_glyph_t glyphs[]; /* 字形数组后紧接原始 UTF-8 字节。 */
+};
+TAILQ_HEAD(shape_entries, shape_entry);
+static struct shape_entries shape_cache = TAILQ_HEAD_INITIALIZER(shape_cache);
+static size_t shape_cache_bytes;
+static unsigned shape_cache_users;
+
+static size_t shape_entry_size(uint32_t count, uint32_t length)
 {
-    if (!rpmsgttf_is_font(font) || out == NULL || glyph_id == 0 ||
-        glyph_id >= RPMSGTTF_GLYPH_ID_FLAG) return false;
-    if (!rpmsgttf_get_glyph_dsc_cb(font, out, glyph_id | RPMSGTTF_GLYPH_ID_FLAG, 0)) return false;
-    if (advance_override >= 0) out->adv_w = advance_override > UINT16_MAX ? UINT16_MAX : advance_override;
-    out->resolved_font = font;
+    return sizeof(struct shape_entry) + count * sizeof(lv_text_shape_glyph_t) + length;
+}
+
+static void shape_cache_remove(struct shape_entry *entry)
+{
+    TAILQ_REMOVE(&shape_cache, entry, link);
+    shape_cache_bytes -= shape_entry_size(entry->count, entry->length);
+    lv_free(entry);
+}
+
+void rpmsgttf_shape_cache_clear(const lv_font_t *font)
+{
+    struct shape_entry *entry = TAILQ_FIRST(&shape_cache);
+    while (entry) {
+        struct shape_entry *next = TAILQ_NEXT(entry, link);
+        if (!font || entry->font == font) shape_cache_remove(entry);
+        entry = next;
+    }
+}
+
+void rpmsgttf_shape_cache_enable(bool enable)
+{
+    if (enable) shape_cache_users++;
+    else if (shape_cache_users && --shape_cache_users == 0) rpmsgttf_shape_cache_clear(NULL);
+}
+
+bool rpmsgttf_shape_cache_get(const lv_font_t *font, const char *text, uint32_t length,
+                              lv_base_dir_t dir, lv_text_shape_run_t *out)
+{
+    struct shape_entry *entry;
+    TAILQ_FOREACH(entry, &shape_cache, link) {
+        if (entry->font != font || entry->dir != dir || entry->length != length ||
+            memcmp(entry->glyphs + entry->count, text, length) != 0) continue;
+
+        size_t bytes = entry->count * sizeof(*out->glyphs);
+        out->glyphs = lv_malloc(bytes);
+        if (!out->glyphs) return false;
+        memcpy(out->glyphs, entry->glyphs, bytes);
+        out->glyph_count = entry->count;
+        out->width = entry->width;
+        TAILQ_REMOVE(&shape_cache, entry, link);
+        TAILQ_INSERT_HEAD(&shape_cache, entry, link);
+        return true;
+    }
+    return false;
+}
+
+void rpmsgttf_shape_cache_put(const lv_font_t *font, const char *text, uint32_t length,
+                              lv_base_dir_t dir, const lv_text_shape_run_t *run)
+{
+    if (!shape_cache_users || length > SHAPE_CACHE_BYTES - sizeof(struct shape_entry) ||
+        run->glyph_count > (SHAPE_CACHE_BYTES - sizeof(struct shape_entry) - length) / sizeof(*run->glyphs))
+        return;
+    size_t bytes = shape_entry_size(run->glyph_count, length);
+    while (shape_cache_bytes + bytes > SHAPE_CACHE_BYTES)
+        shape_cache_remove(TAILQ_LAST(&shape_cache, shape_entries));
+
+    struct shape_entry *entry = lv_malloc(bytes);
+    if (!entry) return;
+    entry->font = font;
+    entry->dir = dir;
+    entry->length = length;
+    entry->width = run->width;
+    entry->count = run->glyph_count;
+    memcpy(entry->glyphs, run->glyphs, run->glyph_count * sizeof(*run->glyphs));
+    memcpy(entry->glyphs + entry->count, text, length);
+    TAILQ_INSERT_HEAD(&shape_cache, entry, link);
+    shape_cache_bytes += bytes;
+}
+
+/* 由 M55 UI 线程管理。即使某个字号尚未排版，也计入字库引用。 */
+static shape_source_t *retain_shape_source(const char *path)
+{
+    shape_source_t *source;
+    TAILQ_FOREACH(source, &shape_sources, link) {
+        if (strcmp(source->path, path) == 0) {
+            source->refs++;
+            return source;
+        }
+    }
+
+    size_t length = strlen(path) + 1;
+    if (length > SIZE_MAX - sizeof(*source)) return NULL;
+    source = lv_malloc_zeroed(sizeof(*source) + length);
+    if (!source) return NULL;
+    memcpy(source->path, path, length);
+    source->refs = 1;
+    TAILQ_INSERT_HEAD(&shape_sources, source, link);
+    return source;
+}
+
+static void release_shape_source(shape_source_t *source)
+{
+    if (--source->refs) return;
+    TAILQ_REMOVE(&shape_sources, source, link);
+    hb_face_destroy(source->face);
+    hb_blob_destroy(source->blob);
+    lv_free(source);
+}
+
+static void close_shape_file(void *file)
+{
+    floatair_fs_close(file);
+}
+
+static bool ensure_shape_face(shape_source_t *source)
+{
+    if (source->face) return true;
+
+    void *file = floatair_fs_open(source->path, FLOATAIR_FS_MODE_RD);
+    if (!file) return false;
+    const void *data;
+    uint32_t size;
+    if (floatair_fs_map_readonly(file, &data, &size) != FLOATAIR_FS_OK || size < 12) {
+        floatair_fs_close(file);
+        return false;
+    }
+
+    /* blob 接管文件句柄，确保 HarfBuzz 和 stb 使用期间映射始终有效。 */
+    hb_blob_t *blob = hb_blob_create_or_fail(data, size, HB_MEMORY_MODE_READONLY, file, close_shape_file);
+    if (!blob) return false;
+    hb_face_t *face = hb_face_create_or_fail(blob, 0);
+    if (!face) {
+        hb_blob_destroy(blob);
+        return false;
+    }
+    int offset = stbtt_GetFontOffsetForIndex(data, 0);
+    if (offset < 0 || !stbtt_InitFont(&source->info, data, offset) ||
+        source->info.head < 0 || (uint32_t)source->info.head > size - 12) {
+        hb_face_destroy(face);
+        hb_blob_destroy(blob);
+        return false;
+    }
+    source->blob = blob;
+    source->face = face;
     return true;
 }
 
-/** 功能：将 LVGL 逻辑文本及方向交给 AP，保留 OS 返回数组的所有权；参数：字体、文本、长度、方向、输出；返回：成功与否。 */
-bool rpmsgttf_shape_run(const lv_font_t* font, const char* text, uint32_t length,
-                       lv_base_dir_t direction, lv_text_shape_run_t* out)
+static bool ensure_shape_font(rpmsgttf_font_desc_t *dsc)
 {
-    rpmsgttf_font_desc_t* dsc = rpmsgttf_get_desc(font);
-    if (out == NULL) return false;
-    memset(out, 0, sizeof(*out));
-    if (dsc == NULL) return false;
-    uint32_t rtl = direction == LV_BASE_DIR_RTL ? 1 : (direction == LV_BASE_DIR_LTR ? 0 : 2);
-    int ret = rpmsgshape_run(dsc->font_id, text, length, rtl,
-                            &out->glyphs, &out->glyph_count, &out->width);
-    if (ret < 0 && ret != -ENOSYS) floatair_err("[SHAPE] AP failed: bytes=%" PRIu32 " ret=%d", length, ret);
-    return ret == 0;
+    if (dsc->shape_font) return true;
+    if (dsc->font_size > INT_MAX / 64 || !ensure_shape_face(dsc->source)) return false;
+
+    /* face 与字号无关，缩放和 HarfBuzz font 按字号独立保存。 */
+    hb_font_t *hb_font = hb_font_create(dsc->source->face);
+    if (hb_font == hb_font_get_empty()) return false;
+    hb_ot_font_set_funcs(hb_font);
+    hb_font_set_scale(hb_font, dsc->font_size * 64, dsc->font_size * 64);
+    dsc->shape_scale = stbtt_ScaleForMappingEmToPixels(&dsc->source->info, dsc->font_size);
+    dsc->shape_font = hb_font;
+    return true;
+}
+
+static hb_font_t *rpmsgttf_reference_hb_font(const lv_font_t *font)
+{
+    rpmsgttf_font_desc_t *dsc = rpmsgttf_get_desc(font);
+    return dsc && ensure_shape_font(dsc) ? hb_font_reference(dsc->shape_font) : NULL;
+}
+
+static bool rpmsgttf_get_glyph_dsc_by_gid(const lv_font_t *font, lv_font_glyph_dsc_t *out,
+                                           uint32_t glyph_id, int32_t advance_override)
+{
+    rpmsgttf_font_desc_t *dsc = rpmsgttf_get_desc(font);
+    if (!dsc || !out || !glyph_id || !ensure_shape_font(dsc)) return false;
+    const stbtt_fontinfo *info = &dsc->source->info;
+    if (glyph_id >= (uint32_t)info->numGlyphs) return false;
+
+    /* 与 OS 栅格器使用同一套 stb 像素取整，保证绘制缓冲与位图尺寸一致。 */
+    int x1, y1, x2, y2, advance;
+    stbtt_GetGlyphBitmapBox(info, glyph_id, dsc->shape_scale, dsc->shape_scale, &x1, &y1, &x2, &y2);
+    stbtt_GetGlyphHMetrics(info, glyph_id, &advance, NULL);
+    if (advance_override < 0) advance_override = (int32_t)(advance * dsc->shape_scale + 0.5f);
+    *out = (lv_font_glyph_dsc_t){
+        .adv_w = LV_MIN(advance_override, UINT16_MAX), .box_w = x2 - x1, .box_h = y2 - y1,
+        .ofs_x = x1, .ofs_y = -y2, .gid.index = glyph_id, .resolved_font = font,
+        .format = LV_FONT_GLYPH_FORMAT_A8,
+    };
+    return true;
 }
 
 static const void* rpmsgttf_get_glyph_bitmap_cb(lv_font_glyph_dsc_t* g_dsc,
@@ -199,6 +385,15 @@ static void rpmsgttf_release_glyph_cb(const lv_font_t* font,
     g_dsc->entry = NULL;
 }
 
+static const lv_font_shaping_t ttf_shaping = {
+    .reference_font = rpmsgttf_reference_hb_font,
+    .get_glyph_dsc = rpmsgttf_get_glyph_dsc_by_gid,
+    .cache_get = rpmsgttf_shape_cache_get,
+    .cache_put = rpmsgttf_shape_cache_put,
+    .max_bytes = RPMSGTTF_SHAPE_MAX_BYTES,
+    .max_glyphs = RPMSGTTF_SHAPE_MAX_GLYPHS,
+};
+
 /* Public API */
 lv_font_t* rpmsgttf_create_font(const char* path, int32_t font_size,
                                  lv_font_kerning_t kerning, size_t cache_size)
@@ -210,7 +405,7 @@ lv_font_t* rpmsgttf_create_font(const char* path, int32_t font_size,
         return NULL;
     }
 
-    rpmsgttf_font_desc_t* dsc = lv_malloc_zeroed(sizeof(rpmsgttf_font_desc_t));
+    rpmsgttf_font_desc_t* dsc = lv_malloc_zeroed(sizeof(*dsc));
     if (dsc == NULL) {
         floatair_err("[RTTF] create_font: out of memory");
         return NULL;
@@ -244,6 +439,15 @@ lv_font_t* rpmsgttf_create_font(const char* path, int32_t font_size,
         return NULL;
     }
 
+    dsc->source = retain_shape_source(path);
+    if (!dsc->source) {
+        rpmsgttf_close_font(font_id);
+        lv_free(dsc);
+        lv_free(out_font);
+        return NULL;
+    }
+
+    out_font->shaping = &ttf_shaping;
     out_font->get_glyph_dsc = rpmsgttf_get_glyph_dsc_cb;
     out_font->get_glyph_bitmap = rpmsgttf_get_glyph_bitmap_cb;
     out_font->release_glyph = rpmsgttf_release_glyph_cb;
@@ -267,6 +471,9 @@ void rpmsgttf_destroy_font(lv_font_t* font)
         if (dsc->wrapper_in_use) {
             rpmsgttf_release_glyph(dsc->font_id, dsc->current_pool_slot);
         }
+        rpmsgttf_shape_cache_clear(font);
+        hb_font_destroy(dsc->shape_font);
+        release_shape_source(dsc->source);
         dsc->magic = 0;
         rpmsgttf_close_font(dsc->font_id);
         lv_free(dsc);

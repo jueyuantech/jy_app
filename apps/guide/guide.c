@@ -350,8 +350,8 @@ static void guide_simple_render(void) {
     lv_obj_remove_flag(s_simple_label, LV_OBJ_FLAG_HIDDEN);
     if (product_app_name_has_capability(APP_NAME_GUIDE,
                                          PRODUCT_APP_CAP_GUIDE_RIGHT_TEMPLE)) {
-        /* 右镜腿引导切页时一并重绘固定提示。 */
-        lv_obj_invalidate(app_manager_current_content_root());
+        /* 页面创建期间，标签的父对象已就绪，可以一并重绘固定提示。 */
+        lv_obj_invalidate(lv_obj_get_parent(s_simple_label));
     } else {
         lv_obj_invalidate(ui_widget_get_obj(UI_WIDGET(s_simple_image)));
         lv_obj_invalidate(s_simple_label);
@@ -683,7 +683,7 @@ static void guide_page_create(lv_obj_t* root, const app_page_data_t* data) {
     s_welcome_seconds_left = GUIDE_WELCOME_SECONDS;
     s_welcome_tick_cb = guide_welcome_timer_cb;
 
-    lv_obj_remove_style_all(root);
+    /* 保留页面承载层设置的实际宽度，避免引导文案先按默认窄宽度排版。 */
     lv_obj_set_style_bg_color(root, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);

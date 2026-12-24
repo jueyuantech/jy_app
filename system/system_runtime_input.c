@@ -114,13 +114,7 @@ void system_runtime_input_reset_wearing_state(void) {
  * @return `true` 表示事件已被 popup 层消费，`false` 表示应继续分发给 app 层。
  */
 static bool system_try_intercept_popup_event(lv_event_code_t code) {
-    msgbox_event_result_t msgbox_result = msgbox_handle_active_event(code);
-
-    if (msgbox_result != MSGBOX_EVENT_IGNORED) {
-        if (msgbox_result == MSGBOX_EVENT_CONSUMED_REPORT &&
-            (code == LV_EVENT_CLICKED || code == LV_EVENT_DCLICKED)) {
-            (void)system_report_touch_event(code);
-        }
+    if (msgbox_handle_active_event(code)) {
         floatair_info("msgbox popup intercepted event %d", code);
         return true;
     }

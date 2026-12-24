@@ -18,7 +18,8 @@
 
 #if PRODUCT_FONT_TYPE_BITMAP
 #include "bitmap_font.h"
-#elif defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
+#endif
+#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
 #include "rpmsgttf_client.h"
 #else
 #include "lvgl/src/libs/tiny_ttf/lv_tiny_ttf.h"
@@ -36,6 +37,16 @@ typedef struct {
     uint32_t size;          ///< 注册字号。
     lv_font_t* font;        ///< 系统常规文字字体对象。
 } system_font_entry_t;
+
+extern void rpmsgttf_cache_bitmap_enable(bool enable);
+
+void app_font_cache_enable(bool enable)
+{
+    rpmsgttf_cache_bitmap_enable(enable);
+#if defined(CONFIG_RPMSG_TTF_CLIENT) && CONFIG_RPMSG_TTF_CLIENT
+    rpmsgttf_shape_cache_enable(enable);
+#endif
+}
 
 static app_font_info_t s_system_font_info = {0};
 static const lv_font_t* s_system_font = NULL;

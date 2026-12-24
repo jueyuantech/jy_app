@@ -107,6 +107,9 @@ struct lv_font_t {
     const void * dsc;               /**< Store implementation specific or run_time data or caching here*/
     const lv_font_t * fallback;   /**< Fallback font for missing glyph. Resolved recursively */
     void * user_data;               /**< Custom user data for font.*/
+#if LV_USE_HARFBUZZ_SHAPER
+    const struct lv_font_shaping_t * shaping; /**< Optional complex-text font operations. */
+#endif
 };
 
 /**********************

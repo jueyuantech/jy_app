@@ -188,13 +188,3 @@
 #define PAGE_SST_RIGHT_BEGIN_H  (80 + 179)
 #define PAGE_SST_RIGHT_WIDTH    (360)
 #define PAGE_SST_STATUS_WIDTH   (180)
-
-/**
- * @brief Reader page base size
- *
- * Base size and coordinates of the reader page
- */
-#define PAGE_READER_BASE_WIDTH  (424)
-#define PAGE_READER_BASE_HEIGHT (300)
-#define PAGE_READER_BASE_X      (80 + 28)
-#define PAGE_READER_BASE_Y      (130)

@@ -279,7 +279,7 @@ struct OS2
 
     if (c->plan->user_axes_location.has (HB_TAG ('w','d','t','h'), &axis_range))
     {
-      unsigned width_class = static_cast<unsigned> (roundf (map_wdth_to_widthclass (axis_range->middle)));
+      unsigned width_class = static_cast<unsigned> (roundf (map_wdth_to_widthclass (static_cast<float> (axis_range->middle))));
       if (os2_prime->usWidthClass != width_class)
         os2_prime->usWidthClass = width_class;
     }

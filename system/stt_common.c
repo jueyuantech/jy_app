@@ -313,6 +313,12 @@ void stt_buffer_dump(void) {
     return;
 }
 
+static void stt_update_entry(stt_info_t* entry, stt_info_t* info) {
+    info->sourceTextDirection = entry->sourceTextDirection;
+    info->targetTextDirection = entry->targetTextDirection;
+    stt_move_entry(entry, info);
+}
+
 bool stt_buffer_push(stt_info_t* info) {
     if (!info) {
         floatair_err("input err");
@@ -321,6 +327,8 @@ bool stt_buffer_push(stt_info_t* info) {
     if (stt_info_buf == NULL) {
         stt_buffer_init();
     }
+    info->sourceTextDirection = stt_config.sourceTextDirection;
+    info->targetTextDirection = stt_config.targetTextDirection;
     int cur_size = stt_size();
     for (int i = 0; i < cur_size; ) {
         if (!STT_INFO_IS_EMPTY(&stt_info_buf[i]) && (stt_info_buf[i].msgType == 2 || stt_info_buf[i].msgType == 1)) {
@@ -338,7 +346,7 @@ bool stt_buffer_push(stt_info_t* info) {
         } else {
             int idx = stt_find_by_msgid(info->msgId);
             if (idx >= 0) {
-                stt_move_entry(&stt_info_buf[idx], info);
+                stt_update_entry(&stt_info_buf[idx], info);
                 return true;
             } else {
                 stt_shift_right(STT_INFO_MAX_MSG_NUM);
@@ -351,7 +359,7 @@ bool stt_buffer_push(stt_info_t* info) {
         if (msgid_support) {
             int idx = stt_find_by_msgid(info->msgId);
             if (idx >= 0) {
-                stt_move_entry(&stt_info_buf[idx], info);
+                stt_update_entry(&stt_info_buf[idx], info);
                 updated = true;
             }
         }
@@ -443,6 +451,14 @@ uint32_t stt_buffer_get_area_by_index(size_t index) {
         return 0;
     }
     return stt_info_buf[index].area;
+}
+
+uint8_t stt_buffer_get_text_direction_by_index(size_t index, bool is_source) {
+    if (stt_info_buf == NULL || index >= STT_INFO_MAX_MSG_NUM) {
+        return TEXT_DIRECTION_AUTO;
+    }
+    return is_source ? stt_info_buf[index].sourceTextDirection
+                     : stt_info_buf[index].targetTextDirection;
 }
 
 bool stt_buffer_get_is_final_by_index(size_t index) {

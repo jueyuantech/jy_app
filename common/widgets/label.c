@@ -770,7 +770,6 @@ void label_apply_cfg(label_t* label, const label_cfg_t* cfg) {
         cfg = &default_cfg;
     }
 
-    label_set_text(label, cfg->text);
     ui_widget_set_bounds(UI_WIDGET(label), cfg->x, cfg->y, cfg->w, cfg->h);
     label_set_padding(label, cfg->pad_hor, cfg->pad_ver);
     label_set_radius(label, cfg->radius);
@@ -795,6 +794,7 @@ void label_apply_cfg(label_t* label, const label_cfg_t* cfg) {
     label_set_overflow(label, cfg->overflow);
     label->auto_fit_width = cfg->auto_fit_width;
     label_set_font_info(label, &cfg->font);
+    label_set_text(label, cfg->text);
     label_set_max_lines(label, cfg->max_lines);
 }
 
