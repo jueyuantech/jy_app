@@ -44,6 +44,13 @@ bool floatair_lcd_is_off(void);
  */
 void floatair_lcd_set_state(lcd_state_t state);
 
+#if !defined(BUILD_NATIVE)
+/**
+ * @brief 在应用循环中重试唤醒，保持 LVGL 刷新关闭直至 OS 就绪。
+ */
+void floatair_lcd_poll_wake(void);
+#endif
+
 /**
  * @brief Set the LCD brightness
  * @param brightness Brightness value (0-255)

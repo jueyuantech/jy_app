@@ -392,18 +392,23 @@ void system_set_sys_state(uint8_t state) {
     if (next_state == LCD_OFF) {
         system_timer_sleep_deinit();
         floatair_lcd_set_state(LCD_OFF);
-    } else {
-        floatair_lcd_set_state(LCD_ON);
-        if (previous_state == LCD_OFF) {
-            app_sleep_timer_init();
-        } else {
-            app_sleep_timer_reset();
+        if (previous_state == LCD_ON) {
+            (void)system_runtime_input_notify_sys_state(LCD_OFF);
         }
-        system_ui_flush_pending_after_screen_on();
+        return;
     }
 
-    if (previous_state != next_state) {
-        (void)system_runtime_input_notify_sys_state((uint8_t)next_state);
+    floatair_lcd_set_state(LCD_ON);
+    if (previous_state == LCD_ON) {
+        app_sleep_timer_reset();
+        system_ui_flush_pending_after_screen_on();
+    }
+}
+
+void system_on_screen_wake_completed(void) {
+    if (!floatair_lcd_is_off()) {
+        app_sleep_timer_init();
+        (void)system_runtime_input_notify_sys_state(LCD_ON);
     }
 }
 

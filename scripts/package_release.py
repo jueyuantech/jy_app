@@ -21,13 +21,13 @@ COMMON_LICENSES = (
     ("SheenBidi copyright", "thirdparty/sheenbidi/Source/SheenBidi.c", "Copyright"),
     ("TJpgDec", "lvgl/src/libs/tjpgd/tjpgd.c", "Copyright"),
     ("Unicode data", "thirdparty/licenses/Unicode-3.0", None),
-)
-
-SIMULATOR_LICENSES = (
     ("HarfBuzz", "thirdparty/harfbuzz/COPYING", None),
     ("HarfBuzz Unicode functions", "thirdparty/harfbuzz/src/hb-ucd.cc", "Copyright"),
     ("HarfBuzz Unicode data attribution", "thirdparty/harfbuzz/src/hb-unicode-emoji-table.hh", "The following tables are generated"),
     ("HarfBuzz ms-use", "thirdparty/harfbuzz/src/ms-use/COPYING", None),
+)
+
+SIMULATOR_LICENSES = (
     ("SDL2", "thirdparty/SDL2/LICENSE.txt", None),
     ("SDL2 HIDAPI (BSD option)", "thirdparty/SDL2/src/hidapi/LICENSE-bsd.txt", None),
     ("SDL2 yuv2rgb", "thirdparty/SDL2/src/video/yuv2rgb/LICENSE", None),

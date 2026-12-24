@@ -10,14 +10,15 @@
 #include "system/system_runtime_ui.h"
 #include "system/system_timer.h"
 
-/* OS 侧导出符号：字库 metric/outline/bitmap 缓存全清（OS 仓 rpmsgttf_cache.c）。
- * 与下方唤醒门控配套，见 ai_ref 24_唤醒首帧读文件时序窗口.md。 */
+/* 由 OS 提供，清除字库度量、轮廓和位图缓存。 */
 extern void rpmsgttf_cache_invalidate_all(void);
 
 static lcd_state_t current_lcd_state = LCD_ON;
 static uint8_t current_lcd_brightness = UINT8_MAX; ///< 最近一次设置到 LCD 硬件的亮度。
-static lv_timer_t *s_wake_repaint_timer;
-static int s_wake_repaint_tries;
+#define LCD_WAKE_RETRY_MS 50u
+
+static bool s_wake_pending;
+static uint32_t s_wake_last_attempt;
 
 bool floatair_lcd_state_is_valid(lcd_state_t state)
 {
@@ -91,15 +92,25 @@ static void floatair_lcd_do_wake_repaint(void)
     system_ui_flush_pending_after_screen_on();
 }
 
-static void floatair_lcd_wake_repaint_retry_cb(lv_timer_t *timer)
+static void floatair_lcd_try_wake(void)
 {
-    /* 50ms 重试；20 次（约 1s）上限后强制重绘：AP 恢复常态几百 ms 内
-     * 完成，极端情况也不能让屏幕一直黑着。 */
-    if (osal_ensure_active() || ++s_wake_repaint_tries >= 20) {
-        lv_timer_delete(timer);
-        s_wake_repaint_timer = NULL;
-        s_wake_repaint_tries = 0;
-        floatair_lcd_do_wake_repaint();
+    s_wake_last_attempt = lv_tick_get();
+    if (!osal_ensure_active()) {
+        return;
+    }
+
+    s_wake_pending = false;
+    current_lcd_state = LCD_ON;
+    floatair_lcd_set_brightness(system_runtime_state_get_lcd_resume_brightness());
+    system_update_time();
+    floatair_lcd_do_wake_repaint();
+    system_on_screen_wake_completed();
+}
+
+void floatair_lcd_poll_wake(void)
+{
+    if (s_wake_pending && lv_tick_elaps(s_wake_last_attempt) >= LCD_WAKE_RETRY_MS) {
+        floatair_lcd_try_wake();
     }
 }
 
@@ -114,38 +125,26 @@ void floatair_lcd_set_state(lcd_state_t state)
                   floatair_lcd_state_name(current_lcd_state),
                   (unsigned)state,
                   floatair_lcd_state_name(state));
-    if (current_lcd_state == state) {
+    if (state == LCD_ON) {
+        if (current_lcd_state == LCD_OFF && !s_wake_pending) {
+            system_timer_os_sleep_delay_cancel();
+            s_wake_pending = true;
+            floatair_lcd_try_wake();
+        }
         return;
     }
-    if (state == LCD_ON) {
-        current_lcd_state = state;
-        system_timer_os_sleep_delay_cancel();
-        floatair_lcd_set_brightness(system_runtime_state_get_lcd_resume_brightness());
-        system_update_time();
-        /* 唤醒门控：先确认唤醒/提频收敛再读文件重绘，避免首帧落入
-         * flash 控制器未就绪窗口（ai_ref 24）。确认失败不读文件，
-         * 交 50ms 定时器重试。 */
-        if (osal_ensure_active()) {
-            floatair_lcd_do_wake_repaint();
-        } else {
-            s_wake_repaint_tries = 0;
-            if (s_wake_repaint_timer != NULL) {
-                lv_timer_delete(s_wake_repaint_timer);
-            }
-            s_wake_repaint_timer =
-                lv_timer_create(floatair_lcd_wake_repaint_retry_cb, 50, NULL);
-        }
-    } else {
-        if (s_wake_repaint_timer != NULL) {
-            lv_timer_delete(s_wake_repaint_timer);
-            s_wake_repaint_timer = NULL;
-        }
+
+    if (current_lcd_state == LCD_OFF && !s_wake_pending) {
+        return;
+    }
+    s_wake_pending = false;
+    if (current_lcd_state == LCD_ON) {
         system_ui_render_screen_off_frame();
-        current_lcd_state = state;
+        current_lcd_state = LCD_OFF;
         floatair_lcd_set_brightness(0);
-        if (!system_timer_os_sleep_delay_start()) {
-            floatair_warn("start os sleep delay timer failed");
-        }
+    }
+    if (!system_timer_os_sleep_delay_start()) {
+        floatair_warn("start os sleep delay timer failed");
     }
 }
 
@@ -166,7 +165,7 @@ void floatair_lcd_set_brightness(uint8_t brightness)
 
 void floatair_lcd_commit_frame(lv_obj_t* target)
 {
-    if (target == NULL || !lv_obj_is_valid(target)) {
+    if (floatair_lcd_is_off() || target == NULL || !lv_obj_is_valid(target)) {
         return;
     }
 

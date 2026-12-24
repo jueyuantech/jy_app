@@ -55,6 +55,7 @@ void floatair_lcd_set_state(lcd_state_t state) {
         system_timer_flush_pending_after_screen_on();
         app_message_flush_pending_after_screen_on();
         system_ui_flush_pending_after_screen_on();
+        system_on_screen_wake_completed();
     } else {
         system_ui_render_screen_off_frame();
         current_lcd_state = state;

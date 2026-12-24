@@ -666,6 +666,9 @@ uint8_t system_get_sys_state(void);
  * @return 无返回值。
  */
 void system_set_sys_state(uint8_t state);
+
+/** @brief 在显示恢复就绪后启动息屏计时并上报亮屏。 */
+void system_on_screen_wake_completed(void);
 /**
  * @brief 获取制造商字符串。
  * @return 返回制造商字符串。

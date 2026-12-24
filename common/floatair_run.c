@@ -278,6 +278,9 @@ static void app_msg_recv(void) {
         if (refresh_elapsed >= LV_DEF_REFR_PERIOD) {
             refresh_start_tick = lv_tick_get();
             app_msg_drain_pending();
+#if !defined(BUILD_NATIVE)
+            floatair_lcd_poll_wake();
+#endif
             if (!floatair_lcd_is_off()) {
                 system_ui_apply_pending_screen_refresh();
                 lv_timer_handler();
